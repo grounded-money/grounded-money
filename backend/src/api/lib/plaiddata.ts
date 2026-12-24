@@ -61,7 +61,7 @@ async function storeAccessToken(itemId: string, accessToken: string) {
   );
 }
 
-async function getAccessToken(itemId: string): Promise<string | null> {
+export async function getAccessToken(itemId: string): Promise<string | null> {
   try {
     const res = await ssm.send(
       new GetParameterCommand({

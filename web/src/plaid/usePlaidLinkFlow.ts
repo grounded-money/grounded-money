@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePlaidLink } from 'react-plaid-link';
-import { createLinkToken, exchangePublicToken } from '../api/plaid';
+import {
+  createLinkToken,
+  exchangePublicToken,
+  reconnectItem,
+} from '../api/plaid';
 
 export interface LinkSession {
   token: string;
   itemId?: string;
+  mode: 'create' | 'update';
 }
 
 interface PlaidMetadata {
@@ -27,7 +32,7 @@ export function usePlaidLinkFlow(onLinked: () => void) {
       setError('');
       try {
         const { link_token } = await createLinkToken(mode, itemId);
-        setSession({ token: link_token, itemId });
+        setSession({ token: link_token, itemId, mode });
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Could not start bank link');
       }
@@ -50,6 +55,16 @@ export function PlaidLinkHost({
   const { open, ready } = usePlaidLink({
     token: session.token,
     onSuccess: (publicToken, metadata) => {
+      // Update mode (reconnect / add account) returns no public token; mark
+      // the item healthy instead.
+      if (session.mode === 'update' && session.itemId) {
+        reconnectItem(session.itemId)
+          .then(() => onDone('Reconnected.'))
+          .catch((e) =>
+            onDone(e instanceof Error ? e.message : 'Reconnect failed'),
+          );
+        return;
+      }
       const meta = metadata as unknown as PlaidMetadata;
       if (!publicToken) {
         onDone();

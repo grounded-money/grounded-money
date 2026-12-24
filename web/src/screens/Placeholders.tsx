@@ -22,10 +22,6 @@ export function Spending() {
   return <Placeholder title="Spending" />;
 }
 
-export function Activity() {
-  return <Placeholder title="Activity" />;
-}
-
 const menuItems = [
   'Budgets',
   'Net worth',

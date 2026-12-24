@@ -129,11 +129,74 @@ Resources:
                 - ssm:PutParameter
                 - ssm:DeleteParameter
               Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/budget/*
+      Environment:
+        Variables:
+          PLAID_WEBHOOK_URL: !GetAtt WebhookFunctionUrl.FunctionUrl
+
+  WebhookFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        entryPoints: [webhook.ts]
+        minify: true
+        sourcemap: false
+        target: node20
+        external: []
+    Properties:
+      CodeUri: src/api
+      Handler: webhook.handler
+      Timeout: 60
+      FunctionUrlConfig:
+        AuthType: NONE
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DataTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - ssm:GetParameter
+                - ssm:PutParameter
+                - ssm:DeleteParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/budget/*
+
+  ScheduledSyncFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        entryPoints: [scheduled.ts]
+        minify: true
+        sourcemap: false
+        target: node20
+        external: []
+    Properties:
+      CodeUri: src/api
+      Handler: scheduled.handler
+      Timeout: 300
+      Events:
+        DailySync:
+          Type: Schedule
+          Properties:
+            Schedule: cron(0 11 * * ? *)
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DataTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - ssm:GetParameter
+                - ssm:PutParameter
+                - ssm:DeleteParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/budget/*
 
 Outputs:
   ApiUrl:
     Description: Function URL for the API
     Value: !GetAtt ApiFunctionUrl.FunctionUrl
+  WebhookUrl:
+    Description: Function URL for Plaid webhooks
+    Value: !GetAtt WebhookFunctionUrl.FunctionUrl
   UserPoolId:
     Value: !Ref UserPool
   UserPoolClientId:

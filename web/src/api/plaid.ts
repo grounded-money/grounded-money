@@ -32,6 +32,13 @@ export function exchangePublicToken(
   });
 }
 
+export function reconnectItem(itemId: string) {
+  return api<{ ok: boolean }>('/plaid/reconnect', {
+    method: 'POST',
+    body: { itemId },
+  });
+}
+
 export function unlinkItem(itemId: string) {
   return api<{ ok: boolean }>('/plaid/unlink', {
     method: 'POST',

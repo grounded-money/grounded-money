@@ -4,8 +4,8 @@ import { AuthProvider } from './auth/AuthProvider';
 import { useAuth } from './auth/AuthContext';
 import { SignIn } from './screens/SignIn';
 import { Home } from './screens/Home';
+import { Activity } from './screens/Activity';
 import {
-  Activity,
   Bills,
   More,
   Spending,
@@ -22,7 +22,7 @@ function todayLabel() {
   });
 }
 
-const screens: Record<Tab, () => JSX.Element> = {
+const screens: Record<Tab, (p: { onSeeAll?: () => void }) => JSX.Element> = {
   home: Home,
   bills: Bills,
   spending: Spending,
@@ -46,6 +46,7 @@ function Shell() {
   }
 
   const Screen = screens[tab];
+  const onSeeAll = () => setTab('activity');
   return (
     <div className="app">
       <div className="app-main-column">
@@ -67,7 +68,7 @@ function Shell() {
           </button>
         </header>
         <main className="main">
-          <Screen />
+          <Screen onSeeAll={onSeeAll} />
         </main>
       </div>
       <TabBar active={tab} onChange={setTab} />

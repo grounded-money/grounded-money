@@ -3,6 +3,13 @@ import { getSecret } from './aws.js';
 
 let client: PlaidClient | null = null;
 
+export function plaidBaseUrl(): string {
+  const env = process.env.PLAID_ENV ?? 'sandbox';
+  if (env === 'production') return 'https://production.plaid.com';
+  if (env === 'development') return 'https://development.plaid.com';
+  return 'https://sandbox.plaid.com';
+}
+
 export async function plaid(): Promise<PlaidClient> {
   if (client) return client;
   const [clientId, secret] = await Promise.all([

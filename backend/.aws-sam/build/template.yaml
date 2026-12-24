@@ -148,12 +148,87 @@ Resources:
           - ssm:DeleteParameter
           Resource:
             Fn::Sub: arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/budget/*
+      Environment:
+        Variables:
+          PLAID_WEBHOOK_URL:
+            Fn::GetAtt:
+            - WebhookFunctionUrl
+            - FunctionUrl
+  WebhookFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        entryPoints:
+        - webhook.ts
+        external: []
+        minify: true
+        sourcemap: false
+        target: node20
+      SamResourceId: WebhookFunction
+    Properties:
+      CodeUri: WebhookFunction
+      Handler: webhook.handler
+      Timeout: 60
+      FunctionUrlConfig:
+        AuthType: NONE
+      Policies:
+      - DynamoDBCrudPolicy:
+          TableName:
+            Ref: DataTable
+      - Statement:
+        - Effect: Allow
+          Action:
+          - ssm:GetParameter
+          - ssm:PutParameter
+          - ssm:DeleteParameter
+          Resource:
+            Fn::Sub: arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/budget/*
+  ScheduledSyncFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        entryPoints:
+        - scheduled.ts
+        external: []
+        minify: true
+        sourcemap: false
+        target: node20
+      SamResourceId: ScheduledSyncFunction
+    Properties:
+      CodeUri: ScheduledSyncFunction
+      Handler: scheduled.handler
+      Timeout: 300
+      Events:
+        DailySync:
+          Type: Schedule
+          Properties:
+            Schedule: cron(0 11 * * ? *)
+      Policies:
+      - DynamoDBCrudPolicy:
+          TableName:
+            Ref: DataTable
+      - Statement:
+        - Effect: Allow
+          Action:
+          - ssm:GetParameter
+          - ssm:PutParameter
+          - ssm:DeleteParameter
+          Resource:
+            Fn::Sub: arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/budget/*
 Outputs:
   ApiUrl:
     Description: Function URL for the API
     Value:
       Fn::GetAtt:
       - ApiFunctionUrl
+      - FunctionUrl
+  WebhookUrl:
+    Description: Function URL for Plaid webhooks
+    Value:
+      Fn::GetAtt:
+      - WebhookFunctionUrl
       - FunctionUrl
   UserPoolId:
     Value:

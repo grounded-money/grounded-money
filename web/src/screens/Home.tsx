@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Info, Plus, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, Info, Plus, RefreshCw } from 'lucide-react';
 import { getAccounts, refreshBalances } from '../api/plaid';
+import { getCategories, getTransactions } from '../api/transactions';
 import {
   PlaidLinkHost,
   usePlaidLinkFlow,
 } from '../plaid/usePlaidLinkFlow';
+import { CategoryIcon } from '../components/CategoryIcon';
+import { TxnRow } from '../components/TxnRow';
 import { formatMoney, timeAgo } from '../utils/format';
-import type { Account, AccountsResponse, BankItem } from '../types';
+import type {
+  Account,
+  AccountsResponse,
+  BankItem,
+  Category,
+  Transaction,
+} from '../types';
 
 type GroupKey = 'checking' | 'cards' | 'savings' | 'investments' | 'loans' | 'other';
 
@@ -70,8 +79,11 @@ function Logo({ item, size = 28 }: { item?: BankItem; size?: number }) {
   );
 }
 
-export function Home() {
+export function Home({ onSeeAll }: { onSeeAll?: () => void }) {
   const [data, setData] = useState<AccountsResponse | null>(null);
+  const [recent, setRecent] = useState<Transaction[]>([]);
+  const [reviewCount, setReviewCount] = useState(0);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -82,7 +94,15 @@ export function Home() {
 
   const load = useCallback(async () => {
     try {
-      setData(await getAccounts());
+      const [accounts, txns, cats] = await Promise.all([
+        getAccounts(),
+        getTransactions({ month: 'all', limit: 5 }),
+        getCategories(),
+      ]);
+      setData(accounts);
+      setRecent(txns.transactions);
+      setReviewCount(txns.reviewCount);
+      setCategories(cats.categories);
       setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : "Can't reach your data.");
@@ -136,6 +156,12 @@ export function Home() {
     return map;
   }, [data]);
 
+  const categoryById = useMemo(() => {
+    const m = new Map<string, Category>();
+    for (const c of categories) m.set(c.id, c);
+    return m;
+  }, [categories]);
+
   const itemById = useMemo(() => {
     const m = new Map<string, BankItem>();
     for (const i of data?.items ?? []) m.set(i.SK, i);
@@ -178,6 +204,32 @@ export function Home() {
         <p className="error" style={{ margin: '0 0 12px' }}>
           {error || link.error || message}
         </p>
+      )}
+
+      {reviewCount > 0 && (
+        <button
+          className="card review-banner"
+          onClick={onSeeAll}
+          style={{
+            display: 'flex',
+            width: '100%',
+            alignItems: 'center',
+            gap: 10,
+            marginBottom: 12,
+            textAlign: 'left',
+          }}
+        >
+          <CategoryIcon icon="tag" color="var(--warn)" size={36} />
+          <span style={{ flex: 1 }}>
+            <span style={{ display: 'block', fontWeight: 600 }}>
+              Review transactions
+            </span>
+            <span className="muted" style={{ fontSize: 13 }}>
+              {reviewCount} to check
+            </span>
+          </span>
+          <ChevronRight size={18} className="muted" />
+        </button>
       )}
 
       <div className="card">
@@ -299,6 +351,15 @@ export function Home() {
                         {itemById.get(a.itemId)?.institution ?? ''}
                       </span>
                     </span>
+                    {itemById.get(a.itemId)?.status !== 'ok' && (
+                      <button
+                        className="btn btn-secondary"
+                        style={{ minHeight: 32, padding: '4px 10px', fontSize: 13 }}
+                        onClick={() => link.start('update', a.itemId)}
+                      >
+                        Reconnect
+                      </button>
+                    )}
                     <span style={{ fontWeight: 500 }}>
                       {formatMoney(a.current)}
                     </span>
@@ -374,6 +435,41 @@ export function Home() {
             {data?.connectionsUsed ?? 0} of 10 connections used
           </span>
         </div>
+      </div>
+
+      <div className="card" style={{ marginTop: 12 }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 8,
+          }}
+        >
+          <h2 style={{ margin: 0, fontSize: 18 }}>Recent activity</h2>
+          {onSeeAll && (
+            <button
+              onClick={onSeeAll}
+              style={{ color: 'var(--accent)', fontSize: 14 }}
+            >
+              See all
+            </button>
+          )}
+        </div>
+        {recent.length === 0 ? (
+          <p className="muted" style={{ margin: '8px 0 0' }}>
+            No transactions yet. They appear here after the first sync.
+          </p>
+        ) : (
+          recent.map((t) => (
+            <TxnRow
+              key={t.id}
+              txn={t}
+              category={categoryById.get(t.categoryId)}
+              onClick={onSeeAll}
+            />
+          ))
+        )}
       </div>
     </section>
   );

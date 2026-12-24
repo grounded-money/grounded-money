@@ -1,0 +1,554 @@
+import { randomBytes } from 'node:crypto';
+import { TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { plaid } from './plaid.js';
+import { ddb, TABLE_NAME } from './aws.js';
+import { deleteItem, getItem, putItem, queryAll, scanAll, updateItem } from './db.js';
+import { categoryIdForPfc, SEED_CATEGORIES, type Category } from './categories.js';
+import { getAccessToken } from './plaiddata.js';
+
+export interface PlaidTxn {
+  transaction_id: string;
+  pending_transaction_id?: string | null;
+  account_id: string;
+  amount: number;
+  date: string;
+  authorized_date?: string | null;
+  name?: string | null;
+  merchant_name?: string | null;
+  original_description?: string | null;
+  pending?: boolean;
+  personal_finance_category?: { primary?: string | null } | null;
+  [key: string]: unknown;
+}
+
+const TXN_PK_PREFIX = 'TXN#';
+const TID_PK_PREFIX = 'TID#';
+const POINTER_SK = '-';
+
+export function monthOf(date: string) {
+  return date.slice(0, 7);
+}
+
+export function txnSK(date: string, id: string) {
+  return `${date}#${id}`;
+}
+
+function txnPK(month: string) {
+  return `${TXN_PK_PREFIX}${month}`;
+}
+
+function tidPK(id: string) {
+  return `${TID_PK_PREFIX}${id}`;
+}
+
+export function now() {
+  return new Date().toISOString();
+}
+
+export function todayNY() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+// Fields a user can edit. Sync never overwrites these once they appear in
+// userEdited; pending -> posted carries them over.
+export const EDITABLE_FIELDS = [
+  'customName',
+  'categoryId',
+  'note',
+  'tags',
+  'ignore',
+  'taxDeductible',
+  'reviewed',
+] as const;
+
+export type EditableField = (typeof EDITABLE_FIELDS)[number];
+
+function pickEdited(src: Record<string, unknown>, into: Record<string, unknown>) {
+  const edited = (src.userEdited as string[] | undefined) ?? [];
+  for (const f of edited) {
+    if ((EDITABLE_FIELDS as readonly string[]).includes(f) && f in src) {
+      into[f] = src[f];
+    }
+  }
+}
+
+/**
+ * Build the stored transaction record for a Plaid transaction, preserving any
+ * user-edited fields passed via `preserve` (an existing record or a pending
+ * transaction that just posted).
+ */
+export function mapPlaidTransaction(
+  t: PlaidTxn,
+  preserve?: Record<string, unknown> | null,
+) {
+  const date = t.date;
+  const month = monthOf(date);
+  const amountCents = Math.round(t.amount * 100);
+  const rec: Record<string, unknown> = {
+    PK: txnPK(month),
+    SK: txnSK(date, t.transaction_id),
+    id: t.transaction_id,
+    month,
+    date,
+    accountId: t.account_id,
+    amount: amountCents,
+    name: t.name ?? t.merchant_name ?? 'Transaction',
+    merchantName: t.merchant_name ?? null,
+    description: t.original_description ?? t.name ?? null,
+    plaidCategory: t.personal_finance_category?.primary ?? null,
+    categoryId: categoryIdForPfc(t.personal_finance_category?.primary),
+    note: null,
+    tags: [],
+    ignore: 'none',
+    taxDeductible: false,
+    reviewed: false,
+    pending: t.pending === true,
+    pendingTransactionId: t.pending_transaction_id ?? null,
+    source: 'plaid',
+    userEdited: [] as string[],
+    createdAt: now(),
+    updatedAt: now(),
+  };
+
+  const userEdited = new Set<string>();
+  if (preserve) {
+    pickEdited(preserve, rec);
+    for (const f of (preserve.userEdited as string[] | undefined) ?? []) {
+      userEdited.add(f);
+    }
+    if (preserve.splits !== undefined) rec.splits = preserve.splits;
+  }
+  rec.userEdited = [...userEdited];
+  if (preserve?.createdAt) rec.createdAt = preserve.createdAt;
+  return rec;
+}
+
+async function getPointer(id: string) {
+  return (await getItem(tidPK(id), POINTER_SK)) as
+    | { month: string; date: string }
+    | undefined;
+}
+
+async function putPointer(id: string, month: string, date: string) {
+  await putItem({
+    PK: tidPK(id),
+    SK: POINTER_SK,
+    id,
+    month,
+    date,
+    updatedAt: now(),
+  });
+}
+
+async function deleteTxnRecord(month: string, date: string, id: string) {
+  await deleteItem(txnPK(month), txnSK(date, id));
+  await deleteItem(tidPK(id), POINTER_SK);
+}
+
+async function getTxnById(id: string) {
+  const ptr = await getPointer(id);
+  if (!ptr) return null;
+  const rec = await getItem(txnPK(ptr.month), txnSK(ptr.date, id));
+  return (rec as Record<string, unknown> | undefined) ?? null;
+}
+
+async function writeTxn(rec: Record<string, unknown>) {
+  const id = rec.id as string;
+  const month = rec.month as string;
+  const date = rec.date as string;
+  const existingPtr = await getPointer(id);
+  const moved =
+    existingPtr && (existingPtr.month !== month || existingPtr.date !== date);
+  if (moved && existingPtr) {
+    await ddb.send(
+      new TransactWriteCommand({
+        TransactItems: [
+          {
+            Delete: {
+              TableName: TABLE_NAME,
+              Key: {
+                PK: txnPK(existingPtr.month),
+                SK: txnSK(existingPtr.date, id),
+              },
+            },
+          },
+          {
+            Put: {
+              TableName: TABLE_NAME,
+              Item: {
+                ...rec,
+                PK: txnPK(month),
+                SK: txnSK(date, id),
+              },
+            },
+          },
+          {
+            Put: {
+              TableName: TABLE_NAME,
+              Item: {
+                PK: tidPK(id),
+                SK: POINTER_SK,
+                id,
+                month,
+                date,
+                updatedAt: now(),
+              },
+            },
+          },
+        ],
+      }),
+    );
+    return;
+  }
+  await putItem(rec);
+  await putPointer(id, month, date);
+}
+
+async function applyPlaidTransaction(t: PlaidTxn) {
+  const id = t.transaction_id;
+  const pendingId = t.pending_transaction_id;
+
+  // Pending -> posted: carry every user edit from the pending record.
+  let carried: Record<string, unknown> | null = null;
+  if (pendingId) {
+    const pending = await getTxnById(pendingId);
+    if (pending) {
+      carried = pending;
+      await deleteTxnRecord(
+        pending.month as string,
+        pending.date as string,
+        pendingId,
+      );
+    }
+  }
+
+  // Modified event: merge user edits already stored on this transaction.
+  const existing = await getTxnById(id);
+  let preserve: Record<string, unknown> | null = null;
+  if (carried && existing) {
+    preserve = { ...carried };
+    pickEdited(existing, preserve);
+    const edited = new Set<string>([
+      ...((carried.userEdited as string[]) ?? []),
+      ...((existing.userEdited as string[]) ?? []),
+    ]);
+    preserve.userEdited = [...edited];
+  } else {
+    preserve = carried ?? existing;
+  }
+
+  const rec = mapPlaidTransaction(t, preserve);
+  await writeTxn(rec);
+}
+
+async function removePlaidTransaction(transactionId: string) {
+  const ptr = await getPointer(transactionId);
+  if (!ptr) return;
+  await deleteTxnRecord(ptr.month, ptr.date, transactionId);
+}
+
+const LOCK_MS = 5 * 60 * 1000;
+
+async function acquireLock(itemId: string): Promise<boolean> {
+  try {
+    await ddb.send(
+      new UpdateCommand({
+        TableName: TABLE_NAME,
+        Key: { PK: 'ITEM', SK: itemId },
+        UpdateExpression: 'SET lockUntil = :until',
+        ConditionExpression:
+          'attribute_not_exists(lockUntil) OR lockUntil < :now',
+        ExpressionAttributeValues: {
+          ':until': Date.now() + LOCK_MS,
+          ':now': Date.now(),
+        },
+      }),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function releaseLock(itemId: string) {
+  await updateItem('ITEM', itemId, { lockUntil: 0 });
+}
+
+export interface SyncItemResult {
+  itemId: string;
+  ok: boolean;
+  added?: number;
+  modified?: number;
+  removed?: number;
+  error?: string;
+}
+
+export async function syncItemTransactions(itemId: string): Promise<SyncItemResult> {
+  const accessToken = await getAccessToken(itemId);
+  if (!accessToken) {
+    return { itemId, ok: false, error: 'Connection not found' };
+  }
+  if (!(await acquireLock(itemId))) {
+    return { itemId, ok: false, error: 'Sync already in progress' };
+  }
+  try {
+    const api = await plaid();
+    const item = await getItem('ITEM', itemId);
+    const storedCursor = (item?.cursor as string | null) ?? undefined;
+    let cursor = storedCursor;
+    let added = 0;
+    let modified = 0;
+    let removed = 0;
+
+    // Page through /transactions/sync. On a mid-pagination mutation, restart
+    // from the stored cursor (nothing was applied yet for this run).
+    for (;;) {
+      let res;
+      try {
+        res = await api.transactions.sync({
+          access_token: accessToken,
+          cursor,
+          count: 500,
+          options: { include_original_description: true },
+        });
+      } catch (e) {
+        const code = (e as { body?: { error_code?: string } })?.body?.error_code;
+        if (code === 'TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION') {
+          cursor = storedCursor;
+          added = modified = removed = 0;
+          continue;
+        }
+        if (code === 'ITEM_LOGIN_REQUIRED') {
+          await updateItem('ITEM', itemId, { status: 'login_required' });
+        }
+        throw e;
+      }
+
+      for (const t of res.added ?? []) {
+        await applyPlaidTransaction(t as unknown as PlaidTxn);
+        added++;
+      }
+      for (const t of res.modified ?? []) {
+        await applyPlaidTransaction(t as unknown as PlaidTxn);
+        modified++;
+      }
+      for (const t of res.removed ?? []) {
+        await removePlaidTransaction(t.transaction_id);
+        removed++;
+      }
+
+      cursor = res.next_cursor ?? cursor;
+      if (!res.has_more) break;
+    }
+
+    // Cursor is saved only after every page has been applied.
+    await updateItem('ITEM', itemId, { cursor: cursor ?? null });
+    return { itemId, ok: true, added, modified, removed };
+  } catch (e) {
+    return {
+      itemId,
+      ok: false,
+      error: e instanceof Error ? e.message : 'sync failed',
+    };
+  } finally {
+    await releaseLock(itemId).catch(() => {});
+  }
+}
+
+// ---------- reads ----------
+
+export interface TxnQuery {
+  month?: string;
+  q?: string;
+  accountId?: string;
+  categoryId?: string;
+  pending?: string;
+  ignored?: string;
+  limit?: number;
+}
+
+function toApi(rec: Record<string, unknown>) {
+  const { PK: _pk, SK: _sk, ...rest } = rec;
+  return rest;
+}
+
+function matchesQuery(rec: Record<string, unknown>, q: TxnQuery) {
+  if (q.accountId && rec.accountId !== q.accountId) return false;
+  if (q.categoryId && rec.categoryId !== q.categoryId) return false;
+  if (q.pending === '1' && rec.pending !== true) return false;
+  if (q.pending === '0' && rec.pending === true) return false;
+  if (q.ignored === '1' && rec.ignore === 'none') return false;
+  if (q.ignored === 'budget' && rec.ignore !== 'budget') return false;
+  if (q.ignored === 'everything' && rec.ignore !== 'everything') return false;
+  if (q.q) {
+    const needle = q.q.trim().toLowerCase();
+    const amount = rec.amount as number;
+    const amountStr = String(Math.abs(amount));
+    const dollars = (Math.abs(amount) / 100).toFixed(2);
+    const numeric =
+      /^-?\d+(\.\d{1,2})?$/.test(needle) &&
+      (Math.round(parseFloat(needle) * 100) === Math.abs(amount) ||
+        amountStr.includes(needle.replace(/[^\d.]/g, '')) ||
+        dollars.includes(needle));
+    const textHit = [rec.name, rec.customName, rec.description, rec.note]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(needle));
+    if (!textHit && !numeric) return false;
+  }
+  return true;
+}
+
+export async function listTransactions(q: TxnQuery) {
+  let rows: Record<string, unknown>[];
+  if (q.month && q.month !== 'all') {
+    rows = (await queryAll(txnPK(q.month))) as Record<string, unknown>[];
+  } else {
+    const all = await scanAll();
+    rows = all.filter((i) =>
+      String(i.PK).startsWith(TXN_PK_PREFIX),
+    ) as Record<string, unknown>[];
+  }
+  const filtered = rows
+    .filter((r) => matchesQuery(r, q))
+    .sort((a, b) => String(b.SK).localeCompare(String(a.SK)));
+  const limit = q.limit ?? 200;
+  return {
+    transactions: filtered.slice(0, limit).map(toApi),
+    total: filtered.length,
+  };
+}
+
+export async function reviewCount(month?: string) {
+  const rows = await listTransactions({ month, limit: 10000 });
+  return rows.transactions.filter(
+    (t) => t.reviewed !== true && t.categoryId === 'uncategorized',
+  ).length;
+}
+
+// ---------- edits ----------
+
+export class TxnError extends Error {}
+
+export async function updateTransaction(
+  id: string,
+  body: Record<string, unknown>,
+) {
+  const rec = await getTxnById(id);
+  if (!rec) throw new TxnError('Transaction not found');
+
+  const userEdited = new Set<string>(
+    (rec.userEdited as string[] | undefined) ?? [],
+  );
+  const set = (field: EditableField, value: unknown) => {
+    rec[field] = value;
+    userEdited.add(field);
+  };
+
+  if (body.name !== undefined) {
+    const v = String(body.name ?? '').trim();
+    set('customName', v === '' ? null : v);
+  }
+  if (body.categoryId !== undefined) {
+    const v = String(body.categoryId ?? '');
+    const valid =
+      SEED_CATEGORIES.some((c) => c.id === v) ||
+      (await queryAll('CAT')).some((c) => c.id === v);
+    if (!valid) throw new TxnError('Unknown category');
+    set('categoryId', v);
+  }
+  if (body.note !== undefined) set('note', body.note ? String(body.note) : null);
+  if (body.tags !== undefined) {
+    set(
+      'tags',
+      Array.isArray(body.tags) ? body.tags.map(String).slice(0, 20) : [],
+    );
+  }
+  if (body.ignore !== undefined) {
+    const v = String(body.ignore);
+    if (!['none', 'budget', 'everything'].includes(v)) {
+      throw new TxnError('ignore must be none, budget or everything');
+    }
+    set('ignore', v);
+  }
+  if (body.taxDeductible !== undefined) {
+    set('taxDeductible', body.taxDeductible === true);
+  }
+  if (body.reviewed !== undefined) {
+    set('reviewed', body.reviewed === true);
+  }
+
+  rec.userEdited = [...userEdited];
+  rec.updatedAt = now();
+  await putItem(rec);
+  return toApi(rec);
+}
+
+export async function createManualTransaction(body: Record<string, unknown>) {
+  const name = String(body.name ?? '').trim();
+  if (!name) throw new TxnError('name is required');
+  const date =
+    typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date)
+      ? body.date
+      : todayNY();
+  let amountCents: number;
+  if (typeof body.amountCents === 'number') {
+    amountCents = Math.round(body.amountCents);
+  } else if (typeof body.amount === 'number') {
+    amountCents = Math.round(body.amount * 100);
+  } else {
+    throw new TxnError('amount is required');
+  }
+  if (!Number.isFinite(amountCents) || amountCents === 0) {
+    throw new TxnError('amount must be a non-zero number');
+  }
+  const categoryId = String(body.categoryId ?? 'uncategorized');
+  const id = `m-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
+  const month = monthOf(date);
+  const rec = {
+    PK: txnPK(month),
+    SK: txnSK(date, id),
+    id,
+    month,
+    date,
+    accountId: typeof body.accountId === 'string' ? body.accountId : null,
+    amount: amountCents,
+    name,
+    merchantName: null,
+    description: null,
+    plaidCategory: null,
+    categoryId,
+    note: body.note ? String(body.note) : null,
+    tags: [],
+    ignore: 'none',
+    taxDeductible: false,
+    reviewed: true,
+    pending: false,
+    pendingTransactionId: null,
+    source: 'manual',
+    userEdited: [...EDITABLE_FIELDS],
+    createdAt: now(),
+    updatedAt: now(),
+  };
+  await writeTxn(rec);
+  return toApi(rec);
+}
+
+export async function deleteTransaction(id: string) {
+  const rec = await getTxnById(id);
+  if (!rec) throw new TxnError('Transaction not found');
+  if (rec.source !== 'manual') {
+    throw new TxnError('Only manual transactions can be deleted');
+  }
+  await deleteTxnRecord(rec.month as string, rec.date as string, id);
+  return { ok: true };
+}
+
+export async function listCategories(): Promise<Category[]> {
+  const custom = (await queryAll('CAT')) as unknown as Category[];
+  return [...custom, ...SEED_CATEGORIES];
+}

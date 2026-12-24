@@ -1,0 +1,515 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import { getAccounts, refreshBalances } from '../api/plaid';
+import {
+  createTransaction,
+  getCategories,
+  getTransactions,
+} from '../api/transactions';
+import { TxnDetail } from '../components/TxnDetail';
+import { TxnRow } from '../components/TxnRow';
+import {
+  currentMonthNY,
+  monthLabel,
+  shiftMonth,
+  txnDayLabel,
+  todayNY,
+} from '../utils/format';
+import type {
+  Account,
+  Category,
+  Transaction,
+  TransactionsResponse,
+} from '../types';
+
+interface Filters {
+  accountId: string;
+  categoryId: string;
+  pending: string;
+  ignored: string;
+}
+
+const EMPTY_FILTERS: Filters = {
+  accountId: '',
+  categoryId: '',
+  pending: '',
+  ignored: '',
+};
+
+export function Activity() {
+  const [month, setMonth] = useState(currentMonthNY());
+  const [q, setQ] = useState('');
+  const [debouncedQ, setDebouncedQ] = useState('');
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [data, setData] = useState<TransactionsResponse | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+  const [detail, setDetail] = useState<Transaction | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const debounce = useRef<ReturnType<typeof setTimeout>>();
+
+  useEffect(() => {
+    debounce.current = setTimeout(() => setDebouncedQ(q), 300);
+    return () => clearTimeout(debounce.current);
+  }, [q]);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await getTransactions({
+        month,
+        q: debouncedQ,
+        accountId: filters.accountId || undefined,
+        categoryId: filters.categoryId || undefined,
+        pending: filters.pending || undefined,
+        ignored: filters.ignored || undefined,
+        limit: 500,
+      });
+      setData(res);
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Can't reach your data.");
+    } finally {
+      setLoading(false);
+    }
+  }, [month, debouncedQ, filters]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    getCategories()
+      .then((r) => setCategories(r.categories))
+      .catch(() => {});
+    getAccounts()
+      .then((r) => setAccounts(r.accounts))
+      .catch(() => {});
+  }, []);
+
+  const doRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refreshBalances();
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Refresh failed');
+    } finally {
+      setRefreshing(false);
+    }
+  }, [load]);
+
+  const categoryById = useMemo(() => {
+    const m = new Map(categories.map((c) => [c.id, c]));
+    return m;
+  }, [categories]);
+
+  const groups = useMemo(() => {
+    const map = new Map<string, Transaction[]>();
+    for (const t of data?.transactions ?? []) {
+      const list = map.get(t.date) ?? [];
+      list.push(t);
+      map.set(t.date, list);
+    }
+    return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [data]);
+
+  const activeFilterCount = Object.values(filters).filter(Boolean).length;
+
+  const onUpdated = useCallback((updated: Transaction) => {
+    setData((d) =>
+      d
+        ? {
+            ...d,
+            transactions: d.transactions.map((t) =>
+              t.id === updated.id ? { ...t, ...updated } : t,
+            ),
+          }
+        : d,
+    );
+    setDetail((cur) => (cur && cur.id === updated.id ? updated : cur));
+  }, []);
+
+  const onDeleted = useCallback(() => {
+    setDetail(null);
+    load();
+  }, [load]);
+
+  return (
+    <section aria-label="Activity">
+      <div className="activity-head">
+        <div className="month-nav">
+          <button
+            className="icon-btn"
+            aria-label="Previous month"
+            onClick={() => setMonth(shiftMonth(month, -1))}
+          >
+            <ChevronLeft size={20} />
+          </button>
+          <span style={{ fontWeight: 600, minWidth: 140, textAlign: 'center' }}>
+            {monthLabel(month)}
+          </span>
+          <button
+            className="icon-btn"
+            aria-label="Next month"
+            onClick={() => setMonth(shiftMonth(month, 1))}
+            disabled={month >= currentMonthNY()}
+          >
+            <ChevronRight size={20} />
+          </button>
+        </div>
+        <div style={{ display: 'flex', gap: 4 }}>
+          <button
+            className="icon-btn"
+            aria-label="Refresh"
+            onClick={doRefresh}
+            disabled={refreshing}
+          >
+            <RefreshCw
+              size={18}
+              style={refreshing ? { animation: 'spin 1s linear infinite' } : undefined}
+            />
+          </button>
+          <button
+            className="icon-btn"
+            aria-label="Add transaction"
+            onClick={() => setAddOpen(true)}
+            style={{ color: 'var(--accent)' }}
+          >
+            <Plus size={22} />
+          </button>
+        </div>
+      </div>
+
+      <div className="search-row">
+        <Search size={16} className="muted" aria-hidden />
+        <input
+          type="search"
+          placeholder="Search merchant, note or amount"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          aria-label="Search transactions"
+        />
+        <button
+          className={`icon-btn${activeFilterCount ? ' filter-active' : ''}`}
+          aria-label={`Filters${activeFilterCount ? ` (${activeFilterCount} active)` : ''}`}
+          onClick={() => setFilterOpen(true)}
+        >
+          <SlidersHorizontal size={18} />
+        </button>
+      </div>
+
+      {error && <p className="error">{error}</p>}
+
+      {loading ? (
+        <div className="card">
+          <p className="muted">Loading transactions…</p>
+        </div>
+      ) : groups.length === 0 ? (
+        <div className="card">
+          <p className="muted" style={{ margin: 0 }}>
+            {q || activeFilterCount
+              ? 'No transactions match.'
+              : 'No transactions this month yet. Pull to refresh or add one.'}
+          </p>
+        </div>
+      ) : (
+        groups.map(([date, txns]) => (
+          <div key={date} className="txn-day">
+            <div className="txn-day-label muted">{txnDayLabel(date)}</div>
+            <div className="card txn-list">
+              {txns.map((t) => (
+                <TxnRow
+                  key={t.id}
+                  txn={t}
+                  category={categoryById.get(t.categoryId)}
+                  onClick={() => setDetail(t)}
+                />
+              ))}
+            </div>
+          </div>
+        ))
+      )}
+
+      {data && data.total > (data.transactions.length ?? 0) && (
+        <p className="muted" style={{ fontSize: 13, textAlign: 'center' }}>
+          Showing newest {data.transactions.length} of {data.total}
+        </p>
+      )}
+
+      {detail && (
+        <TxnDetail
+          txn={detail}
+          categories={categories}
+          onClose={() => setDetail(null)}
+          onUpdated={onUpdated}
+          onDeleted={onDeleted}
+        />
+      )}
+
+      {filterOpen && (
+        <FilterSheet
+          filters={filters}
+          accounts={accounts}
+          categories={categories}
+          onChange={setFilters}
+          onClose={() => setFilterOpen(false)}
+        />
+      )}
+
+      {addOpen && (
+        <AddTxnSheet
+          categories={categories}
+          accounts={accounts}
+          onClose={() => setAddOpen(false)}
+          onAdded={() => {
+            setAddOpen(false);
+            load();
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function Sheet({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="sheet-backdrop" onClick={onClose} role="presentation">
+      <div
+        className="sheet"
+        role="dialog"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="sheet-head" style={{ background: 'var(--surface)' }}>
+          <div style={{ fontSize: 18, fontWeight: 600, flex: 1 }}>{title}</div>
+          <button className="icon-btn" aria-label="Close" onClick={onClose}>
+            <X size={22} />
+          </button>
+        </div>
+        <div className="sheet-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function FilterSheet({
+  filters,
+  accounts,
+  categories,
+  onChange,
+  onClose,
+}: {
+  filters: Filters;
+  accounts: Account[];
+  categories: Category[];
+  onChange: (f: Filters) => void;
+  onClose: () => void;
+}) {
+  const set = (k: keyof Filters, v: string) =>
+    onChange({ ...filters, [k]: v });
+  return (
+    <Sheet title="Filters" onClose={onClose}>
+      <div className="field">
+        <label htmlFor="f-account">Account</label>
+        <select
+          id="f-account"
+          value={filters.accountId}
+          onChange={(e) => set('accountId', e.target.value)}
+        >
+          <option value="">All accounts</option>
+          {accounts.map((a) => (
+            <option key={a.SK} value={a.SK}>
+              {a.nickname} ···{a.mask ?? '----'}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="f-category">Category</label>
+        <select
+          id="f-category"
+          value={filters.categoryId}
+          onChange={(e) => set('categoryId', e.target.value)}
+        >
+          <option value="">All categories</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="f-pending">Pending</label>
+        <select
+          id="f-pending"
+          value={filters.pending}
+          onChange={(e) => set('pending', e.target.value)}
+        >
+          <option value="">Any</option>
+          <option value="1">Pending only</option>
+          <option value="0">Posted only</option>
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="f-ignored">Ignored</label>
+        <select
+          id="f-ignored"
+          value={filters.ignored}
+          onChange={(e) => set('ignored', e.target.value)}
+        >
+          <option value="">Any</option>
+          <option value="1">Ignored only</option>
+          <option value="budget">Ignored from budgets</option>
+          <option value="everything">Ignored from everything</option>
+        </select>
+      </div>
+      <button
+        className="btn btn-secondary"
+        onClick={() => onChange(EMPTY_FILTERS)}
+      >
+        Clear filters
+      </button>
+    </Sheet>
+  );
+}
+
+function AddTxnSheet({
+  categories,
+  accounts,
+  onClose,
+  onAdded,
+}: {
+  categories: Category[];
+  accounts: Account[];
+  onClose: () => void;
+  onAdded: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [amount, setAmount] = useState('');
+  const [date, setDate] = useState(todayNY());
+  const [categoryId, setCategoryId] = useState('uncategorized');
+  const [accountId, setAccountId] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const submit = async () => {
+    const dollars = parseFloat(amount);
+    if (!name.trim()) return setError('Name is required');
+    if (!Number.isFinite(dollars) || dollars === 0) {
+      return setError('Enter an amount');
+    }
+    setSaving(true);
+    setError('');
+    try {
+      // Positive = money out; a negative entry records money in.
+      await createTransaction({
+        name: name.trim(),
+        amount: dollars,
+        date,
+        categoryId,
+        accountId: accountId || null,
+        note: note || undefined,
+      });
+      onAdded();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Sheet title="Add transaction" onClose={onClose}>
+      <div className="field">
+        <label htmlFor="a-name">Name</label>
+        <input
+          id="a-name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Coffee with Sam"
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="a-amount">Amount</label>
+        <input
+          id="a-amount"
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          placeholder="0.00"
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="a-date">Date</label>
+        <input
+          id="a-date"
+          type="date"
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="a-category">Category</label>
+        <select
+          id="a-category"
+          value={categoryId}
+          onChange={(e) => setCategoryId(e.target.value)}
+        >
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="a-account">Account</label>
+        <select
+          id="a-account"
+          value={accountId}
+          onChange={(e) => setAccountId(e.target.value)}
+        >
+          <option value="">Cash / off-book</option>
+          {accounts.map((a) => (
+            <option key={a.SK} value={a.SK}>
+              {a.nickname} ···{a.mask ?? '----'}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="a-note">Note</label>
+        <input
+          id="a-note"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </div>
+      {error && <p className="error">{error}</p>}
+      <button className="btn" onClick={submit} disabled={saving}>
+        {saving ? 'Saving…' : 'Add transaction'}
+      </button>
+    </Sheet>
+  );
+}
