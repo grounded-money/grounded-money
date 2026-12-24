@@ -4,7 +4,7 @@ Usage: python scripts/generate-icons.py   (run from web/)
 """
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "public" / "logo.jpeg"
@@ -26,7 +26,7 @@ def rounded(img: Image.Image, radius_ratio: float = 0.22) -> Image.Image:
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    logo = Image.open(SRC).convert("RGBA")
+    logo = ImageOps.mirror(Image.open(SRC).convert("RGBA"))
 
     # Standard icons: rounded corners, full bleed.
     for name, size in [("icon-192.png", 192), ("icon-512.png", 512)]:
