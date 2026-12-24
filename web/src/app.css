@@ -257,7 +257,9 @@
   min-height: 44px;
   margin-bottom: 12px;
   position: sticky;
-  top: calc(var(--header-h) + 8px);
+  /* .main is the scroll container; the app header sits outside it, so the
+     sticky offset is measured from the top of the scroll area. */
+  top: 8px;
   z-index: 5;
 }
 
@@ -469,6 +471,71 @@
 .sheet-status {
   min-height: 18px;
   font-size: 13px;
+}
+
+/* Category picker */
+.cat-picker {
+  position: relative;
+}
+
+.cat-picker-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  min-height: 44px;
+  font-size: 16px;
+  color: var(--text);
+  text-align: left;
+}
+
+.cat-picker-btn:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.cat-picker-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  z-index: 30;
+}
+
+.cat-picker-group-label {
+  padding: 10px 12px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.cat-picker-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  font-size: 15px;
+  color: var(--text);
+  text-align: left;
+}
+
+.cat-picker-item:hover {
+  background: var(--bg);
 }
 
 @keyframes spin {

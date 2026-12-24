@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { deleteTransaction, updateTransaction } from '../api/transactions';
+import { CategoryPicker } from './CategoryPicker';
 import { formatMoney } from '../utils/format';
 import type {
   Category,
@@ -40,16 +41,6 @@ export function TxnDetail({
     setName(txn.customName ?? '');
     setNote(txn.note ?? '');
   }, [txn.id, txn.customName, txn.note]);
-
-  const groupedCategories = useMemo(() => {
-    const order = ['bills', 'spending', 'income', 'excluded'];
-    return order
-      .map((g) => ({
-        group: g,
-        items: categories.filter((c) => c.group === g),
-      }))
-      .filter((g) => g.items.length > 0);
-  }, [categories]);
 
   const patch = async (p: TransactionPatch) => {
     setSave('saving');
@@ -101,7 +92,7 @@ export function TxnDetail({
                 color: inflow ? 'var(--good)' : 'var(--text)',
               }}
             >
-              {inflow ? '+' : '−'}
+              {inflow ? '+' : ''}
               {formatMoney(Math.abs(display), { cents: true })}
             </div>
             {txn.description && txn.description !== txn.name && (
@@ -122,21 +113,12 @@ export function TxnDetail({
         <div className="sheet-body">
           <div className="field">
             <label htmlFor="txn-category">Category</label>
-            <select
+            <CategoryPicker
               id="txn-category"
+              categories={categories}
               value={txn.categoryId}
-              onChange={(e) => patch({ categoryId: e.target.value })}
-            >
-              {groupedCategories.map((g) => (
-                <optgroup key={g.group} label={g.group}>
-                  {g.items.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+              onChange={(id) => patch({ categoryId: id })}
+            />
           </div>
 
           <div className="field">

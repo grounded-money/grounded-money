@@ -48,7 +48,7 @@ export function TxnRow({
           className="txn-amount"
           style={inflow ? { color: 'var(--good)' } : undefined}
         >
-          {inflow ? '+' : '−'}
+          {inflow ? '+' : ''}
           {formatMoney(Math.abs(display), { cents: true })}
         </span>
       </span>

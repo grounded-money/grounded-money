@@ -14,6 +14,7 @@ import {
   getCategories,
   getTransactions,
 } from '../api/transactions';
+import { CategoryPicker } from '../components/CategoryPicker';
 import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
 import {
@@ -471,17 +472,12 @@ function AddTxnSheet({
       </div>
       <div className="field">
         <label htmlFor="a-category">Category</label>
-        <select
+        <CategoryPicker
           id="a-category"
+          categories={categories}
           value={categoryId}
-          onChange={(e) => setCategoryId(e.target.value)}
-        >
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+          onChange={setCategoryId}
+        />
       </div>
       <div className="field">
         <label htmlFor="a-account">Account</label>
