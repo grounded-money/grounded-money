@@ -26,10 +26,9 @@ body,
   margin: 0;
 }
 
-/* Use the dynamic viewport height so mobile browser chrome doesn't
-   leave dead space below the tab bar in the installed PWA. */
+/* Extend through the bottom safe area so the tab bar reaches the screen edge. */
 #root {
-  height: 100dvh;
+  height: calc(100dvh + env(safe-area-inset-bottom));
 }
 
 body {
