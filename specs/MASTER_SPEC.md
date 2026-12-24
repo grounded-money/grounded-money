@@ -51,10 +51,10 @@ Linking, connection counter, accounts on Home, Linked accounts, daily snapshot.
 
 ### 3. Transactions
 Sync, webhooks, refresh, Activity, search, filters, detail sheet (category, rename, note, ignore, tax deductible), Reconnect.
-- [ ] Rename and recategorize a transaction, tap Refresh: your edit stays.
-- [ ] Search by merchant and by amount.
-- [ ] Refresh twice; no duplicates.
-- [ ] Force a Sandbox login reset (script provided by the agent); Reconnect fixes it.
+- [x] Rename and recategorize a transaction, tap Refresh: your edit stays.
+- [x] Search by merchant and by amount.
+- [x] Refresh twice; no duplicates.
+- [x] Force a Sandbox login reset (script provided by the agent); Reconnect fixes it.
 
 ### 4. Organize
 Custom categories, rules, tags, splits, manual entries, review queue (only if cheap).
