@@ -1,0 +1,14 @@
+version = 0.1
+
+[default.build.parameters]
+cache = true
+parallel = true
+
+[default.deploy.parameters]
+stack_name = "grounded-money-dev"
+region = "us-east-2"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+fail_on_empty_changeset = false
+parameter_overrides = "Environment=dev AllowedOrigin=https://grounded-money.github.io"

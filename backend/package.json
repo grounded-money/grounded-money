@@ -1,0 +1,10 @@
+{
+  "name": "grounded-money-backend",
+  "private": true,
+  "scripts": {
+    "install:api": "npm --prefix src/api install",
+    "build": "npm run install:api && sam build",
+    "deploy": "sam deploy",
+    "deploy:guided": "sam deploy --guided"
+  }
+}

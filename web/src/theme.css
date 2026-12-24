@@ -1,0 +1,53 @@
+:root {
+  --bg: #14201d;
+  --surface: #1e2d29;
+  --line: #33463f;
+  --text: #eef3ef;
+  --muted: #a3b5ad;
+  --accent: #5cc8b2;
+  --prior: #4a6b86;
+  --good: #93d177;
+  --warn: #f0b54d;
+
+  font-family: 'Source Sans 3', system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-variant-numeric: tabular-nums;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+input {
+  font: inherit;
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -101,6 +101,27 @@ Scripts to reset a Sandbox login, fire a webhook, run the weekly digest on deman
 All test data must be made up. Never commit real exports, screenshots, or financial data.
 
 
+## Development
+
+Requires Node 22+, AWS CLI v2, SAM CLI (`pip install aws-sam-cli`), and the env vars in `.env.example` at the repo root.
+
+```bash
+# Backend (AWS SAM, region us-east-2)
+cd backend
+npm run build      # installs Lambda deps, sam build
+npm run deploy     # sam deploy (stack: grounded-money-dev)
+cd src/api && npm test && npm run typecheck
+
+# Frontend (Vite + React PWA)
+cd web
+npm install
+npm run dev        # local dev server
+npm run build      # typecheck + production build (uses .env.production)
+npm test
+```
+
+`web/.env.production` holds the public Cognito/API config for the deployed `dev` stack — update it after redeploys if outputs change. The GitHub Actions workflow `.github/workflows/deploy-web.yml` builds `web/` and deploys to GitHub Pages on push to `master` (Pages must be enabled with source "GitHub Actions" in repo settings).
+
 ## Specs
 
 - [MASTER_SPEC.md](specs/MASTER_SPEC.md) — goal, scope, slice-by-slice build order, acceptance criteria
