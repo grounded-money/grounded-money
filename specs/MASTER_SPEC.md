@@ -39,9 +39,9 @@ Manual tests use the `dev` stack and Plaid Sandbox (`user_good` / `pass_good`, o
 
 ### 1. Sign in and install
 Stack, Cognito with MFA, app shell, tabs, theme.
-- [ ] Add to the home screen; it opens full screen.
-- [ ] Sign in with a code on both phones. A wrong password is refused.
-- [ ] Sign out; reopening shows sign-in.
+- [x] Add to the home screen; it opens full screen.
+- [x] Sign in with a code on both phones. A wrong password is refused.
+- [x] Sign out; reopening shows sign-in.
 
 ### 2. Link banks and see balances
 Linking, connection counter, accounts on Home, Linked accounts, daily snapshot.

@@ -1,0 +1,371 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ChevronDown, Info, Plus, RefreshCw } from 'lucide-react';
+import { getAccounts, refreshBalances } from '../api/plaid';
+import {
+  PlaidLinkHost,
+  usePlaidLinkFlow,
+} from '../plaid/usePlaidLinkFlow';
+import { formatMoney, timeAgo } from '../utils/format';
+import type { Account, AccountsResponse, BankItem } from '../types';
+
+type GroupKey = 'checking' | 'cards' | 'savings' | 'investments' | 'loans' | 'other';
+
+const GROUPS: { key: GroupKey; label: string }[] = [
+  { key: 'checking', label: 'Checking' },
+  { key: 'cards', label: 'Credit cards' },
+  { key: 'savings', label: 'Savings' },
+  { key: 'investments', label: 'Investments' },
+  { key: 'loans', label: 'Loans' },
+  { key: 'other', label: 'Other' },
+];
+
+function groupOf(a: Account): GroupKey {
+  if (a.type === 'credit') return 'cards';
+  if (a.type === 'investment' || a.type === 'brokerage') return 'investments';
+  if (a.type === 'loan') return 'loans';
+  if (a.type === 'depository') {
+    if (a.subtype === 'savings' || a.subtype === 'money market') {
+      return 'savings';
+    }
+    return 'checking';
+  }
+  return 'other';
+}
+
+function sum(accounts: Account[]) {
+  return accounts.reduce((t, a) => t + (a.current ?? 0), 0);
+}
+
+function Logo({ item, size = 28 }: { item?: BankItem; size?: number }) {
+  const [failed, setFailed] = useState(false);
+  if (item?.logo && !failed) {
+    return (
+      <img
+        src={`data:image/png;base64,${item.logo}`}
+        alt=""
+        width={size}
+        height={size}
+        style={{ borderRadius: 6, objectFit: 'contain' }}
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  const initials = (item?.institution ?? '?').slice(0, 2).toUpperCase();
+  return (
+    <span
+      style={{
+        width: size,
+        height: size,
+        borderRadius: 6,
+        background: 'var(--line)',
+        color: 'var(--muted)',
+        fontSize: size * 0.45,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      {initials}
+    </span>
+  );
+}
+
+export function Home() {
+  const [data, setData] = useState<AccountsResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [expanded, setExpanded] = useState<GroupKey | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setData(await getAccounts());
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Can't reach your data.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const link = usePlaidLinkFlow(() => {
+    setMessage('');
+    load();
+  });
+
+  const addAccount = useCallback(async () => {
+    const used = data?.connectionsUsed ?? 0;
+    if (used >= 10) {
+      setConfirming(true);
+      return;
+    }
+    await link.start('create');
+  }, [data?.connectionsUsed, link]);
+
+  const doRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const res = await refreshBalances();
+      const failed = res.results.filter((r) => !r.ok);
+      setMessage(
+        failed.length
+          ? `${failed.length} bank${failed.length > 1 ? 's' : ''} failed to refresh`
+          : '',
+      );
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Refresh failed');
+    } finally {
+      setRefreshing(false);
+    }
+  }, [load]);
+
+  const grouped = useMemo(() => {
+    const map = new Map<GroupKey, Account[]>();
+    for (const g of GROUPS) map.set(g.key, []);
+    for (const a of data?.accounts ?? []) {
+      map.get(groupOf(a))!.push(a);
+    }
+    return map;
+  }, [data]);
+
+  const itemById = useMemo(() => {
+    const m = new Map<string, BankItem>();
+    for (const i of data?.items ?? []) m.set(i.SK, i);
+    return m;
+  }, [data]);
+
+  const checking = sum(grouped.get('checking') ?? []);
+  const cards = sum(grouped.get('cards') ?? []);
+  const cashAfterCards = checking - cards;
+  const lastSync = (data?.items ?? [])
+    .map((i) => i.lastSync)
+    .filter(Boolean)
+    .sort()
+    .pop();
+
+  if (loading) {
+    return (
+      <section aria-label="Home">
+        <div className="card">
+          <p className="muted">Loading accounts…</p>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section aria-label="Home">
+      {link.session && (
+        <PlaidLinkHost
+          session={link.session}
+          onDone={(m) => {
+            link.close();
+            if (m) setMessage(m);
+            load();
+          }}
+        />
+      )}
+
+      {(error || link.error || message) && (
+        <p className="error" style={{ margin: '0 0 12px' }}>
+          {error || link.error || message}
+        </p>
+      )}
+
+      <div className="card">
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 12,
+          }}
+        >
+          <h2 style={{ margin: 0, fontSize: 18 }}>Accounts</h2>
+          <button
+            className="icon-btn"
+            aria-label="Add account"
+            onClick={addAccount}
+            style={{ color: 'var(--accent)' }}
+          >
+            <Plus size={22} />
+          </button>
+        </div>
+
+        {confirming && (
+          <div
+            className="card"
+            style={{
+              background: 'var(--bg)',
+              marginBottom: 12,
+              padding: 16,
+            }}
+          >
+            <p style={{ marginTop: 0 }}>
+              All {data?.connectionsUsed ?? 0} bank connections have been used.
+              Linking another uses one of your remaining{' '}
+              {10 - (data?.connectionsUsed ?? 0)} slots. Continue?
+            </p>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                className="btn btn-secondary"
+                onClick={() => setConfirming(false)}
+              >
+                Cancel
+              </button>
+              <button
+                className="btn"
+                onClick={async () => {
+                  setConfirming(false);
+                  await link.start('create');
+                }}
+              >
+                Link bank
+              </button>
+            </div>
+          </div>
+        )}
+
+        {GROUPS.map(({ key, label }) => {
+          const accounts = grouped.get(key) ?? [];
+          if (accounts.length === 0) return null;
+          const total = sum(accounts);
+          const isOpen = expanded === key;
+          return (
+            <div key={key} style={{ borderTop: '1px solid var(--line)' }}>
+              <button
+                onClick={() => setExpanded(isOpen ? null : key)}
+                style={{
+                  display: 'flex',
+                  width: '100%',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '12px 0',
+                  minHeight: 44,
+                }}
+                aria-expanded={isOpen}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <ChevronDown
+                    size={18}
+                    style={{
+                      transform: isOpen ? 'rotate(180deg)' : 'none',
+                      transition: 'transform 0.15s',
+                      color: 'var(--muted)',
+                    }}
+                  />
+                  {label}
+                  <span className="muted" style={{ fontSize: 13 }}>
+                    {accounts.length}
+                  </span>
+                </span>
+                <span style={{ fontWeight: 600 }}>{formatMoney(total)}</span>
+              </button>
+              {isOpen &&
+                accounts.map((a) => (
+                  <div
+                    key={a.SK}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '8px 0 8px 26px',
+                      minHeight: 44,
+                    }}
+                  >
+                    <Logo item={itemById.get(a.itemId)} />
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span
+                        style={{
+                          display: 'block',
+                          fontSize: 15,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {a.nickname}
+                      </span>
+                      <span className="muted" style={{ fontSize: 13 }}>
+                        ···{a.mask ?? '----'} |{' '}
+                        {itemById.get(a.itemId)?.institution ?? ''}
+                      </span>
+                    </span>
+                    <span style={{ fontWeight: 500 }}>
+                      {formatMoney(a.current)}
+                    </span>
+                  </div>
+                ))}
+            </div>
+          );
+        })}
+
+        {(checking !== 0 || cards !== 0) && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '12px 0',
+              borderTop: '1px solid var(--line)',
+            }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              Cash after cards
+              <button
+                className="icon-btn"
+                aria-label="What is cash after cards?"
+                style={{ width: 28, height: 28 }}
+              >
+                <Info size={16} />
+              </button>
+            </span>
+            <span style={{ fontWeight: 600 }}>{formatMoney(cashAfterCards)}</span>
+          </div>
+        )}
+
+        {data && data.accounts.length === 0 && (
+          <p className="muted" style={{ margin: '12px 0 0' }}>
+            No accounts yet. Tap + to link a bank.
+          </p>
+        )}
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginTop: 12,
+            color: 'var(--muted)',
+            fontSize: 13,
+          }}
+        >
+          <span>
+            {lastSync
+              ? `Updated ${timeAgo(lastSync)}`
+              : 'Never synced'}{' '}
+            ·{' '}
+            <button
+              onClick={doRefresh}
+              disabled={refreshing}
+              style={{ color: 'var(--accent)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            >
+              <RefreshCw size={13} />
+              {refreshing ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </span>
+          <span className="muted">
+            {data?.connectionsUsed ?? 0} of 10 connections used
+          </span>
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -29,6 +29,7 @@ Globals:
           Ref: UserPool
         COGNITO_CLIENT_ID:
           Ref: UserPoolClient
+        SSM_PREFIX: /budget
 Resources:
   DataTable:
     Type: AWS::DynamoDB::Table
@@ -139,6 +140,11 @@ Resources:
       - DynamoDBCrudPolicy:
           TableName:
             Ref: DataTable
+      - Statement:
+        - Effect: Allow
+          Action: ssm:GetParameter
+          Resource:
+            Fn::Sub: arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/budget/*
 Outputs:
   ApiUrl:
     Description: Function URL for the API

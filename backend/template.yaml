@@ -24,6 +24,7 @@ Globals:
         ALLOWED_ORIGIN: !Ref AllowedOrigin
         COGNITO_USER_POOL_ID: !Ref UserPool
         COGNITO_CLIENT_ID: !Ref UserPoolClient
+        SSM_PREFIX: /budget
 
 Resources:
   DataTable:
@@ -121,6 +122,10 @@ Resources:
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref DataTable
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/budget/*
 
 Outputs:
   ApiUrl:

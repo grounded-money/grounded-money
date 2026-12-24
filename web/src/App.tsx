@@ -3,10 +3,10 @@ import { Bell, Settings } from 'lucide-react';
 import { AuthProvider } from './auth/AuthProvider';
 import { useAuth } from './auth/AuthContext';
 import { SignIn } from './screens/SignIn';
+import { Home } from './screens/Home';
 import {
   Activity,
   Bills,
-  Home,
   More,
   Spending,
 } from './screens/Placeholders';
