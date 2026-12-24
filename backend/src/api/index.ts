@@ -13,13 +13,31 @@ import { syncAll } from './lib/sync.js';
 import {
   createManualTransaction,
   deleteTransaction,
-  listCategories,
   listTransactions,
+  applyRuleToPast,
+  putSplits,
   reviewCount,
   TxnError,
   updateTransaction,
   type TxnQuery,
 } from './lib/transactions.js';
+import {
+  CategoryError,
+  createCategory,
+  deleteCategory,
+  listCategories,
+  updateCategory,
+} from './lib/categories.js';
+import {
+  createRule,
+  deleteRule,
+  listRules,
+  RuleError,
+  ruleMatches,
+  updateRule,
+} from './lib/rules.js';
+import { createTag, deleteTag, listTags, TagError } from './lib/tags.js';
+import { scanAll } from './lib/db.js';
 
 type Auth = { sub: string; email?: string };
 type Params = Record<string, string>;
@@ -92,6 +110,8 @@ function txnQuery(event: APIGatewayProxyEventV2): TxnQuery {
   }
   const limit = qp.limit ? parseInt(qp.limit, 10) : NaN;
   if (Number.isFinite(limit) && limit > 0) q.limit = Math.min(limit, 1000);
+  const review = qp.review;
+  if (review) q.review = review;
   return q;
 }
 
@@ -233,6 +253,166 @@ const authedRoutes: Route[] = [
     pattern: compile('/categories'),
     handler: async () => ok({ categories: await listCategories() }),
   },
+  {
+    method: 'POST',
+    pattern: compile('/categories'),
+    handler: async (_e, _a, body) => {
+      try {
+        return ok(await createCategory(body));
+      } catch (e) {
+        if (e instanceof CategoryError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'PATCH',
+    pattern: compile('/categories/{id}'),
+    handler: async (_e, _a, body, params) => {
+      try {
+        return ok(await updateCategory(params.id, body));
+      } catch (e) {
+        if (e instanceof CategoryError) {
+          return errors(e.message === 'Category not found' ? 404 : 400, [
+            e.message,
+          ]);
+        }
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: compile('/categories/{id}'),
+    handler: async (_e, _a, body, params) => {
+      try {
+        const reassignTo = String(body.reassignTo ?? '');
+        if (!reassignTo) {
+          return errors(400, ['reassignTo is required']);
+        }
+        return ok(await deleteCategory(params.id, reassignTo));
+      } catch (e) {
+        if (e instanceof CategoryError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
+  },
+
+  {
+    method: 'GET',
+    pattern: compile('/tags'),
+    handler: async () => ok(await listTags()),
+  },
+  {
+    method: 'POST',
+    pattern: compile('/tags'),
+    handler: async (_e, _a, body) => {
+      try {
+        return ok(await createTag(body));
+      } catch (e) {
+        if (e instanceof TagError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: compile('/tags/{id}'),
+    handler: async (_e, _a, _b, params) => ok(await deleteTag(params.id)),
+  },
+
+  {
+    method: 'GET',
+    pattern: compile('/rules'),
+    handler: async () => {
+      const rules = await listRules();
+      // One scan feeds every rule's match count.
+      const all = await scanAll();
+      const txns = all.filter(
+        (r) => typeof r.PK === 'string' && r.PK.startsWith('TXN#'),
+      );
+      return ok({
+        rules: rules.map((r) => ({
+          ...r,
+          matchCount: txns.filter((t) => ruleMatches(r, t)).length,
+        })),
+      });
+    },
+  },
+  {
+    method: 'POST',
+    pattern: compile('/rules'),
+    handler: async (_e, _a, body) => {
+      try {
+        const rule = await createRule(body);
+        let applied = null;
+        if (body.applyToPast === true) {
+          applied = await applyRuleToPast(rule.id as string);
+        }
+        return ok({ rule, applied });
+      } catch (e) {
+        if (e instanceof RuleError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'POST',
+    pattern: compile('/rules/preview'),
+    handler: async (_e, _a, body) => {
+      const all = await scanAll();
+      const txns = all.filter(
+        (r) => typeof r.PK === 'string' && r.PK.startsWith('TXN#'),
+      );
+      const draft = {
+        match: body.match === 'exact' ? ('exact' as const) : ('contains' as const),
+        text: String(body.text ?? ''),
+      };
+      return ok({
+        count: txns.filter((t) => ruleMatches(draft, t)).length,
+      });
+    },
+  },
+  {
+    method: 'PATCH',
+    pattern: compile('/rules/{id}'),
+    handler: async (_e, _a, body, params) => {
+      try {
+        return ok(await updateRule(params.id, body));
+      } catch (e) {
+        if (e instanceof RuleError) {
+          return errors(e.message === 'Rule not found' ? 404 : 400, [
+            e.message,
+          ]);
+        }
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: compile('/rules/{id}'),
+    handler: async (_e, _a, _b, params) => {
+      try {
+        return ok(await deleteRule(params.id));
+      } catch (e) {
+        if (e instanceof RuleError) return errors(404, [e.message]);
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'POST',
+    pattern: compile('/rules/{id}/apply'),
+    handler: async (_e, _a, _b, params) => {
+      try {
+        return ok(await applyRuleToPast(params.id));
+      } catch (e) {
+        if (e instanceof TxnError) return errors(404, [e.message]);
+        throw e;
+      }
+    },
+  },
 
   {
     method: 'GET',
@@ -254,6 +434,22 @@ const authedRoutes: Route[] = [
         return ok(await createManualTransaction(body));
       } catch (e) {
         if (e instanceof TxnError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'PUT',
+    pattern: compile('/transactions/{id}/splits'),
+    handler: async (_e, _a, body, params) => {
+      try {
+        return ok(await putSplits(params.id, body.splits));
+      } catch (e) {
+        if (e instanceof TxnError) {
+          return errors(e.message === 'Transaction not found' ? 404 : 400, [
+            e.message,
+          ]);
+        }
         throw e;
       }
     },

@@ -71,3 +71,142 @@ export const CATEGORY_GROUP_LABELS: Record<CategoryGroup, string> = {
   income: 'Income',
   excluded: 'Excluded',
 };
+
+// ---------- category CRUD ----------
+
+import { randomBytes } from 'node:crypto';
+import { deleteItem, getItem, putItem, queryAll, scanAll, updateItem } from './db.js';
+import { TABLE_NAME } from './aws.js';
+import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { ddb } from './aws.js';
+
+export class CategoryError extends Error {}
+
+const GROUPS: CategoryGroup[] = ['bills', 'spending', 'income', 'excluded'];
+
+function slugify(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+}
+
+export function isSeedCategory(id: string) {
+  return SEED_CATEGORIES.some((c) => c.id === id);
+}
+
+export async function listCategories(): Promise<Category[]> {
+  const [custom, overrides] = await Promise.all([
+    queryAll('CAT'),
+    queryAll('CATOVERRIDE'),
+  ]);
+  const ov = new Map(
+    overrides.map((o) => [o.SK as string, o] as const),
+  );
+  const seeds = SEED_CATEGORIES.map((c) => {
+    const o = ov.get(c.id) as { name?: string; hidden?: boolean } | undefined;
+    return { ...c, name: o?.name ?? c.name, hidden: o?.hidden === true };
+  });
+  return [
+    ...(custom as unknown as Category[]),
+    ...seeds,
+  ];
+}
+
+export async function createCategory(body: Record<string, unknown>) {
+  const name = String(body.name ?? '').trim();
+  if (!name) throw new CategoryError('name is required');
+  const group = String(body.group ?? 'spending') as CategoryGroup;
+  if (!GROUPS.includes(group)) throw new CategoryError('invalid group');
+  let id = slugify(name) || `cat-${randomBytes(3).toString('hex')}`;
+  if (isSeedCategory(id) || (await getItem('CAT', id))) {
+    id = `${id}-${randomBytes(2).toString('hex')}`;
+  }
+  const rec = {
+    PK: 'CAT',
+    SK: id,
+    id,
+    name,
+    group,
+    icon: typeof body.icon === 'string' ? body.icon : 'tag',
+    color: typeof body.color === 'string' ? body.color : '#5CC8B2',
+    custom: true,
+    hidden: false,
+    createdAt: new Date().toISOString(),
+  };
+  await putItem(rec);
+  const { PK: _p, SK: _s, ...rest } = rec;
+  return rest;
+}
+
+export async function updateCategory(id: string, body: Record<string, unknown>) {
+  const custom = await getItem('CAT', id);
+  const seed = isSeedCategory(id);
+  if (!custom && !seed) throw new CategoryError('Category not found');
+
+  const updates: Record<string, unknown> = {};
+  if (body.name !== undefined) {
+    const v = String(body.name ?? '').trim();
+    if (v) updates.name = v;
+  }
+  if (body.hidden !== undefined) updates.hidden = body.hidden === true;
+  if (body.icon !== undefined && typeof body.icon === 'string') {
+    updates.icon = body.icon;
+  }
+  if (body.color !== undefined && typeof body.color === 'string') {
+    updates.color = body.color;
+  }
+  if (body.group !== undefined && GROUPS.includes(body.group as CategoryGroup)) {
+    updates.group = body.group;
+  }
+
+  if (custom) {
+    await updateItem('CAT', id, { ...updates, updatedAt: new Date().toISOString() });
+  } else {
+    // Seed categories get an override record; untouched fields keep defaults.
+    const existing = (await getItem('CATOVERRIDE', id)) ?? {};
+    await putItem({
+      PK: 'CATOVERRIDE',
+      SK: id,
+      ...(existing as Record<string, unknown>),
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+  return { ok: true };
+}
+
+export async function deleteCategory(id: string, reassignTo: string) {
+  const custom = await getItem('CAT', id);
+  if (!custom) {
+    throw new CategoryError('Only custom categories can be deleted');
+  }
+  const target = await getItem('CAT', reassignTo);
+  const targetSeed = isSeedCategory(reassignTo);
+  if (!target && !targetSeed) {
+    throw new CategoryError('Choose a category for its transactions');
+  }
+  // Reassign every transaction using this category.
+  const all = await scanAll();
+  let moved = 0;
+  for (const row of all) {
+    if (
+      typeof row.PK === 'string' &&
+      row.PK.startsWith('TXN#') &&
+      row.categoryId === id
+    ) {
+      await ddb.send(
+        new UpdateCommand({
+          TableName: TABLE_NAME,
+          Key: { PK: row.PK, SK: row.SK },
+          UpdateExpression: 'SET categoryId = :c',
+          ExpressionAttributeValues: { ':c': reassignTo },
+        }),
+      );
+      moved++;
+    }
+  }
+  await deleteItem('CAT', id);
+  return { ok: true, moved };
+}

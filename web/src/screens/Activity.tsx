@@ -45,7 +45,13 @@ const EMPTY_FILTERS: Filters = {
   ignored: '',
 };
 
-export function Activity() {
+export function Activity({
+  reviewOnly,
+  onExitReview,
+}: {
+  reviewOnly?: boolean;
+  onExitReview?: () => void;
+}) {
   const [month, setMonth] = useState(currentMonthNY());
   const [q, setQ] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
@@ -75,6 +81,7 @@ export function Activity() {
         categoryId: filters.categoryId || undefined,
         pending: filters.pending || undefined,
         ignored: filters.ignored || undefined,
+        review: reviewOnly ? '1' : undefined,
         limit: 500,
       });
       setData(res);
@@ -84,7 +91,7 @@ export function Activity() {
     } finally {
       setLoading(false);
     }
-  }, [month, debouncedQ, filters]);
+  }, [month, debouncedQ, filters, reviewOnly]);
 
   useEffect(() => {
     load();
@@ -212,6 +219,37 @@ export function Activity() {
       </div>
 
       <div className="activity-scroll">
+        {reviewOnly && (
+          <div
+            className="card"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              marginBottom: 12,
+              borderColor: 'var(--warn)',
+            }}
+          >
+            <span style={{ flex: 1 }}>
+              <span style={{ display: 'block', fontWeight: 600 }}>
+                Review queue
+              </span>
+              <span className="muted" style={{ fontSize: 13 }}>
+                {data?.reviewCount ?? data?.total ?? 0} to check — categorize
+                each, or tap “Looks right” in the detail.
+              </span>
+            </span>
+            {onExitReview && (
+              <button
+                className="btn btn-secondary"
+                style={{ minHeight: 36, padding: '6px 12px', fontSize: 13 }}
+                onClick={onExitReview}
+              >
+                Exit
+              </button>
+            )}
+          </div>
+        )}
         {error && <p className="error">{error}</p>}
 
         {loading ? (
@@ -255,6 +293,7 @@ export function Activity() {
         <TxnDetail
           txn={detail}
           categories={categories}
+          reviewMode={reviewOnly}
           onClose={() => setDetail(null)}
           onUpdated={onUpdated}
           onDeleted={onDeleted}

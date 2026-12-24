@@ -49,6 +49,9 @@ const ICONS: Record<string, LucideIcon> = {
   'undo-2': Undo2,
 };
 
+export const CATEGORY_ICONS = ICONS;
+export const ICON_CHOICES = Object.keys(ICONS);
+
 export function CategoryIcon({
   icon,
   color,

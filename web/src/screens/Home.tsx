@@ -79,7 +79,13 @@ function Logo({ item, size = 28 }: { item?: BankItem; size?: number }) {
   );
 }
 
-export function Home({ onSeeAll }: { onSeeAll?: () => void }) {
+export function Home({
+  onSeeAll,
+  onReview,
+}: {
+  onSeeAll?: () => void;
+  onReview?: () => void;
+}) {
   const [data, setData] = useState<AccountsResponse | null>(null);
   const [recent, setRecent] = useState<Transaction[]>([]);
   const [reviewCount, setReviewCount] = useState(0);
@@ -209,7 +215,7 @@ export function Home({ onSeeAll }: { onSeeAll?: () => void }) {
       {reviewCount > 0 && (
         <button
           className="card review-banner"
-          onClick={onSeeAll}
+          onClick={onReview ?? onSeeAll}
           style={{
             display: 'flex',
             width: '100%',

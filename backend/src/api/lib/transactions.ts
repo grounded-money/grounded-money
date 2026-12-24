@@ -3,8 +3,15 @@ import { TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { plaid } from './plaid.js';
 import { ddb, TABLE_NAME } from './aws.js';
 import { deleteItem, getItem, putItem, queryAll, scanAll, updateItem } from './db.js';
-import { categoryIdForPfc, SEED_CATEGORIES, type Category } from './categories.js';
+import { categoryIdForPfc, SEED_CATEGORIES } from './categories.js';
 import { getAccessToken } from './plaiddata.js';
+import {
+  listEnabledRules,
+  ruleMatches,
+  ruleUpdatesFor,
+  getRule,
+  type Rule,
+} from './rules.js';
 
 export interface PlaidTxn {
   transaction_id: string;
@@ -209,7 +216,7 @@ async function writeTxn(rec: Record<string, unknown>) {
   await putPointer(id, month, date);
 }
 
-async function applyPlaidTransaction(t: PlaidTxn) {
+async function applyPlaidTransaction(t: PlaidTxn, rules: Rule[] = []) {
   const id = t.transaction_id;
   const pendingId = t.pending_transaction_id;
 
@@ -243,6 +250,16 @@ async function applyPlaidTransaction(t: PlaidTxn) {
   }
 
   const rec = mapPlaidTransaction(t, preserve);
+
+  // Rules fill fields the user hasn't edited (user edit > rule > PFC map).
+  for (const rule of rules) {
+    const updates = ruleUpdatesFor(rule, rec);
+    if (updates) {
+      Object.assign(rec, updates);
+      break;
+    }
+  }
+
   await writeTxn(rec);
 }
 
@@ -300,6 +317,7 @@ export async function syncItemTransactions(itemId: string): Promise<SyncItemResu
     const api = await plaid();
     const item = await getItem('ITEM', itemId);
     const storedCursor = (item?.cursor as string | null) ?? undefined;
+    const rules = await listEnabledRules();
     let cursor = storedCursor;
     let added = 0;
     let modified = 0;
@@ -330,11 +348,11 @@ export async function syncItemTransactions(itemId: string): Promise<SyncItemResu
       }
 
       for (const t of res.added ?? []) {
-        await applyPlaidTransaction(t as unknown as PlaidTxn);
+        await applyPlaidTransaction(t as unknown as PlaidTxn, rules);
         added++;
       }
       for (const t of res.modified ?? []) {
-        await applyPlaidTransaction(t as unknown as PlaidTxn);
+        await applyPlaidTransaction(t as unknown as PlaidTxn, rules);
         modified++;
       }
       for (const t of res.removed ?? []) {
@@ -369,6 +387,7 @@ export interface TxnQuery {
   categoryId?: string;
   pending?: string;
   ignored?: string;
+  review?: string;
   limit?: number;
 }
 
@@ -385,6 +404,12 @@ function matchesQuery(rec: Record<string, unknown>, q: TxnQuery) {
   if (q.ignored === '1' && rec.ignore === 'none') return false;
   if (q.ignored === 'budget' && rec.ignore !== 'budget') return false;
   if (q.ignored === 'everything' && rec.ignore !== 'everything') return false;
+  if (
+    q.review === '1' &&
+    (rec.reviewed === true || rec.categoryId !== 'uncategorized')
+  ) {
+    return false;
+  }
   if (q.q) {
     const needle = q.q.trim().toLowerCase();
     const amount = rec.amount as number;
@@ -548,7 +573,86 @@ export async function deleteTransaction(id: string) {
   return { ok: true };
 }
 
-export async function listCategories(): Promise<Category[]> {
-  const custom = (await queryAll('CAT')) as unknown as Category[];
-  return [...custom, ...SEED_CATEGORIES];
+export interface SplitPart {
+  categoryId: string;
+  amount: number; // integer cents, same sign convention as the transaction
 }
+
+export async function putSplits(id: string, splits: unknown) {
+  const rec = await getTxnById(id);
+  if (!rec) throw new TxnError('Transaction not found');
+  if (!Array.isArray(splits)) {
+    throw new TxnError('splits must be an array');
+  }
+  if (splits.length === 0) {
+    // Empty array clears the split.
+    const userEdited = new Set<string>(
+      (rec.userEdited as string[] | undefined) ?? [],
+    );
+    userEdited.add('splits');
+    delete rec.splits;
+    rec.userEdited = [...userEdited];
+    rec.updatedAt = now();
+    await putItem(rec);
+    return toApi(rec);
+  }
+  if (splits.length > 10) {
+    throw new TxnError('splits must have 1-10 rows');
+  }
+  const parts: SplitPart[] = [];
+  const customCats = await queryAll('CAT');
+  const validCategories = new Set(
+    SEED_CATEGORIES.map((c) => c.id).concat(customCats.map((c) => c.SK as string)),
+  );
+  for (const s of splits as Record<string, unknown>[]) {
+    const categoryId = String(s?.categoryId ?? '');
+    const amount = Math.round(Number(s?.amount));
+    if (!validCategories.has(categoryId)) {
+      throw new TxnError('Unknown split category');
+    }
+    if (!Number.isFinite(amount) || amount === 0) {
+      throw new TxnError('split amounts must be non-zero');
+    }
+    parts.push({ categoryId, amount });
+  }
+  const total = parts.reduce((t, p) => t + p.amount, 0);
+  if (total !== (rec.amount as number)) {
+    throw new TxnError(
+      `splits must total the transaction amount (${((rec.amount as number) / 100).toFixed(2)})`,
+    );
+  }
+  const userEdited = new Set<string>(
+    (rec.userEdited as string[] | undefined) ?? [],
+  );
+  userEdited.add('splits');
+  rec.splits = parts;
+  rec.userEdited = [...userEdited];
+  rec.updatedAt = now();
+  await putItem(rec);
+  return toApi(rec);
+}
+
+export async function applyRuleToPast(ruleId: string) {
+  const rule = await getRule(ruleId);
+  if (!rule) throw new TxnError('Rule not found');
+  const all = await scanAll();
+  const rows = all.filter((r) =>
+    typeof r.PK === 'string' && r.PK.startsWith('TXN#'),
+  ) as Record<string, unknown>[];
+  let matched = 0;
+  let updated = 0;
+  for (const row of rows) {
+    if (!ruleMatches(rule, row)) continue;
+    matched++;
+    const updates = ruleUpdatesFor(rule, row);
+    if (!updates) continue;
+    await updateItem(row.PK as string, row.SK as string, {
+      ...updates,
+      updatedAt: now(),
+    });
+    updated++;
+  }
+  return { matched, updated };
+}
+
+export { listCategories } from './categories.js';

@@ -22,7 +22,14 @@ function todayLabel() {
   });
 }
 
-const screens: Record<Tab, (p: { onSeeAll?: () => void }) => JSX.Element> = {
+interface ScreenProps {
+  onSeeAll?: () => void;
+  onReview?: () => void;
+  reviewOnly?: boolean;
+  onExitReview?: () => void;
+}
+
+const screens: Record<Tab, (p: ScreenProps) => JSX.Element> = {
   home: Home,
   bills: Bills,
   spending: Spending,
@@ -33,6 +40,7 @@ const screens: Record<Tab, (p: { onSeeAll?: () => void }) => JSX.Element> = {
 function Shell() {
   const { state } = useAuth();
   const [tab, setTab] = useState<Tab>('home');
+  const [activityReview, setActivityReview] = useState(false);
 
   if (state.status === 'loading') {
     return (
@@ -46,7 +54,14 @@ function Shell() {
   }
 
   const Screen = screens[tab];
-  const onSeeAll = () => setTab('activity');
+  const onSeeAll = () => {
+    setActivityReview(false);
+    setTab('activity');
+  };
+  const onReview = () => {
+    setActivityReview(true);
+    setTab('activity');
+  };
   return (
     <div className="app">
       <div className="app-main-column">
@@ -68,7 +83,12 @@ function Shell() {
           </button>
         </header>
         <main className={`main${tab === 'activity' ? ' main-activity' : ''}`}>
-          <Screen onSeeAll={onSeeAll} />
+          <Screen
+            onSeeAll={onSeeAll}
+            onReview={onReview}
+            reviewOnly={activityReview}
+            onExitReview={() => setActivityReview(false)}
+          />
         </main>
       </div>
       <TabBar active={tab} onChange={setTab} />

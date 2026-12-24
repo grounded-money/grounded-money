@@ -14,6 +14,7 @@ export interface TxnFilters {
   categoryId?: string;
   pending?: string;
   ignored?: string;
+  review?: string;
   limit?: number;
 }
 
@@ -44,5 +45,26 @@ export function createTransaction(body: ManualTransactionBody) {
 export function deleteTransaction(id: string) {
   return api<{ ok: boolean }>(`/transactions/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+  });
+}
+
+export function putSplits(
+  id: string,
+  splits: { categoryId: string; amount: number }[],
+) {
+  return api<Transaction>(`/transactions/${encodeURIComponent(id)}/splits`, {
+    method: 'PUT',
+    body: { splits },
+  });
+}
+
+export function createRuleForMerchant(name: string, categoryId: string) {
+  return api('/rules', {
+    method: 'POST',
+    body: {
+      match: 'contains',
+      text: name,
+      actions: { categoryId },
+    },
   });
 }

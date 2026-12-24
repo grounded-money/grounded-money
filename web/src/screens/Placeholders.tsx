@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { LinkedAccounts } from './LinkedAccounts';
+import { Organize } from './Organize';
 
 function Placeholder({ title }: { title: string }) {
   return (
@@ -27,17 +28,19 @@ const menuItems = [
   'Net worth',
   'Goals and funds',
   'Watch lists',
-  'Categories, tags and rules',
   'Alerts',
   'Import and export',
 ];
 
 export function More() {
   const { signOut, state } = useAuth();
-  const [view, setView] = useState<'menu' | 'linked'>('menu');
+  const [view, setView] = useState<'menu' | 'linked' | 'organize'>('menu');
 
   if (view === 'linked') {
     return <LinkedAccounts onBack={() => setView('menu')} />;
+  }
+  if (view === 'organize') {
+    return <Organize onBack={() => setView('menu')} />;
   }
 
   return (
@@ -53,6 +56,10 @@ export function More() {
       <nav className="more-menu card" aria-label="Settings">
         <button className="more-menu-item" onClick={() => setView('linked')}>
           <span>Linked accounts</span>
+          <ChevronRight size={20} aria-hidden />
+        </button>
+        <button className="more-menu-item" onClick={() => setView('organize')}>
+          <span>Categories, tags and rules</span>
           <ChevronRight size={20} aria-hidden />
         </button>
         {menuItems.map((label) => (

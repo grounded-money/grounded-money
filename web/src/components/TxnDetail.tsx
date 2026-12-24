@@ -1,11 +1,18 @@
 import { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
-import { deleteTransaction, updateTransaction } from '../api/transactions';
+import { Plus, X } from 'lucide-react';
+import {
+  createRuleForMerchant,
+  deleteTransaction,
+  putSplits,
+  updateTransaction,
+} from '../api/transactions';
+import { getTags as fetchTagRecords } from '../api/organize';
 import { CategoryPicker } from './CategoryPicker';
 import { formatMoney } from '../utils/format';
 import type {
   Category,
   IgnoreState,
+  SplitPart,
   Transaction,
   TransactionPatch,
 } from '../types';
@@ -21,12 +28,14 @@ const IGNORE_OPTIONS: { value: IgnoreState; label: string }[] = [
 export function TxnDetail({
   txn,
   categories,
+  reviewMode,
   onClose,
   onUpdated,
   onDeleted,
 }: {
   txn: Transaction;
   categories: Category[];
+  reviewMode?: boolean;
   onClose: () => void;
   onUpdated: (t: Transaction) => void;
   onDeleted: () => void;
@@ -34,13 +43,35 @@ export function TxnDetail({
   const category = categories.find((c) => c.id === txn.categoryId);
   const [name, setName] = useState(txn.customName ?? '');
   const [note, setNote] = useState(txn.note ?? '');
+  const [tagInput, setTagInput] = useState('');
+  const [knownTags, setKnownTags] = useState<string[]>([]);
   const [save, setSave] = useState<SaveState>('idle');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [ruleMsg, setRuleMsg] = useState('');
+  const [splitting, setSplitting] = useState(false);
+  const [splitRows, setSplitRows] = useState<
+    { categoryId: string; amount: string }[]
+  >([]);
+  const [splitError, setSplitError] = useState('');
 
   useEffect(() => {
     setName(txn.customName ?? '');
     setNote(txn.note ?? '');
+    setSplitting(false);
+    setSplitRows([]);
+    setSplitError('');
+    setRuleMsg('');
   }, [txn.id, txn.customName, txn.note]);
+
+  useEffect(() => {
+    fetchTagRecords()
+      .then((r) => {
+        const names = new Set<string>(r.usedTags);
+        for (const t of r.tags) names.add(t.name);
+        setKnownTags([...names].sort());
+      })
+      .catch(() => {});
+  }, []);
 
   const patch = async (p: TransactionPatch) => {
     setSave('saving');
@@ -187,6 +218,175 @@ export function TxnDetail({
             />
           </div>
 
+          <div className="field">
+            <label>Tags</label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {(txn.tags ?? []).map((t) => (
+                <span
+                  key={t}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    background: 'var(--bg)',
+                    border: '1px solid var(--line)',
+                    borderRadius: 999,
+                    padding: '4px 10px',
+                    fontSize: 14,
+                  }}
+                >
+                  {t}
+                  <button
+                    aria-label={`Remove tag ${t}`}
+                    onClick={() =>
+                      patch({
+                        tags: (txn.tags ?? []).filter((x) => x !== t),
+                      })
+                    }
+                    style={{ display: 'inline-flex' }}
+                  >
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <input
+                list="txn-tag-suggestions"
+                value={tagInput}
+                onChange={(e) => setTagInput(e.target.value)}
+                placeholder="Add a tag"
+                aria-label="Add a tag"
+                style={{
+                  flex: 1,
+                  background: 'var(--bg)',
+                  border: '1px solid var(--line)',
+                  borderRadius: 10,
+                  padding: '10px 12px',
+                  fontSize: 15,
+                  minHeight: 44,
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const v = tagInput.trim();
+                    if (v && !(txn.tags ?? []).includes(v)) {
+                      patch({ tags: [...(txn.tags ?? []), v] });
+                    }
+                    setTagInput('');
+                  }
+                }}
+              />
+              <datalist id="txn-tag-suggestions">
+                {knownTags.map((t) => (
+                  <option key={t} value={t} />
+                ))}
+              </datalist>
+              <button
+                className="btn btn-secondary"
+                style={{ minHeight: 44, padding: '8px 14px' }}
+                onClick={() => {
+                  const v = tagInput.trim();
+                  if (v && !(txn.tags ?? []).includes(v)) {
+                    patch({ tags: [...(txn.tags ?? []), v] });
+                  }
+                  setTagInput('');
+                }}
+              >
+                Add
+              </button>
+            </div>
+          </div>
+
+          <div className="field">
+            <label>Split</label>
+            {txn.splits && txn.splits.length > 0 && !splitting ? (
+              <div className="card" style={{ background: 'var(--bg)', padding: '8px 14px' }}>
+                {txn.splits.map((s: SplitPart, i: number) => {
+                  const cat = categories.find((c) => c.id === s.categoryId);
+                  return (
+                    <div
+                      key={i}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        padding: '6px 0',
+                        fontSize: 15,
+                      }}
+                    >
+                      <span>{cat?.name ?? s.categoryId}</span>
+                      <span>
+                        {formatMoney(s.amount, { cents: true })}
+                      </span>
+                    </div>
+                  );
+                })}
+                <button
+                  className="muted"
+                  style={{ fontSize: 13, padding: '4px 0' }}
+                  onClick={() => {
+                    setSplitting(true);
+                    setSplitRows(
+                      txn.splits!.map((s) => ({
+                        categoryId: s.categoryId,
+                        amount: String(Math.abs(s.amount) / 100),
+                      })),
+                    );
+                  }}
+                >
+                  Edit split
+                </button>
+              </div>
+            ) : splitting ? (
+              <SplitEditor
+                txn={txn}
+                categories={categories}
+                rows={splitRows}
+                setRows={setSplitRows}
+                error={splitError}
+                setError={setSplitError}
+                onCancel={() => setSplitting(false)}
+                onSaved={(updated) => {
+                  setSplitting(false);
+                  onUpdated(updated);
+                }}
+              />
+            ) : (
+              <button
+                className="btn btn-secondary"
+                style={{ alignSelf: 'flex-start' }}
+                onClick={() => {
+                  setSplitting(true);
+                  setSplitRows([
+                    { categoryId: txn.categoryId, amount: '' },
+                    { categoryId: 'uncategorized', amount: '' },
+                  ]);
+                }}
+              >
+                Split this transaction
+              </button>
+            )}
+          </div>
+
+          <button
+            className="btn btn-secondary"
+            style={{ alignSelf: 'flex-start' }}
+            onClick={async () => {
+              setRuleMsg('');
+              try {
+                await createRuleForMerchant(txn.name, txn.categoryId);
+                setRuleMsg(
+                  `Rule created: name contains “${txn.name}”. Manage it under More → Categories, tags & rules.`,
+                );
+              } catch {
+                setRuleMsg("Couldn't create the rule");
+              }
+            }}
+          >
+            Create rule for this merchant
+          </button>
+          {ruleMsg && <p className="muted" style={{ margin: 0, fontSize: 13 }}>{ruleMsg}</p>}
+
           <label className="switch-row">
             <span>Reviewed</span>
             <input
@@ -196,6 +396,18 @@ export function TxnDetail({
               onChange={(e) => patch({ reviewed: e.target.checked })}
             />
           </label>
+
+          {reviewMode && txn.reviewed !== true && (
+            <button
+              className="btn"
+              onClick={async () => {
+                await patch({ reviewed: true });
+                onClose();
+              }}
+            >
+              Looks right
+            </button>
+          )}
 
           <div className="sheet-status muted" aria-live="polite">
             {save === 'saving' && 'Saving…'}
@@ -243,6 +455,136 @@ export function TxnDetail({
             </div>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function SplitEditor({
+  txn,
+  categories,
+  rows,
+  setRows,
+  error,
+  setError,
+  onCancel,
+  onSaved,
+}: {
+  txn: Transaction;
+  categories: Category[];
+  rows: { categoryId: string; amount: string }[];
+  setRows: (r: { categoryId: string; amount: string }[]) => void;
+  error: string;
+  setError: (e: string) => void;
+  onCancel: () => void;
+  onSaved: (t: Transaction) => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const sign = txn.amount < 0 ? -1 : 1;
+  const target = Math.abs(txn.amount) / 100;
+  const total = rows.reduce((t, r) => t + (parseFloat(r.amount) || 0), 0);
+  const remaining = target - total;
+  const valid =
+    rows.length >= 1 &&
+    Math.abs(remaining) < 0.005 &&
+    rows.every((r) => r.categoryId && parseFloat(r.amount) > 0);
+
+  const save = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      const updated = await putSplits(
+        txn.id,
+        rows.map((r) => ({
+          categoryId: r.categoryId,
+          amount: sign * Math.round(parseFloat(r.amount) * 100),
+        })),
+      );
+      onSaved(updated);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save split');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div>
+      {rows.map((r, i) => (
+        <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <CategoryPicker
+              categories={categories}
+              value={r.categoryId}
+              onChange={(id) =>
+                setRows(rows.map((x, j) => (j === i ? { ...x, categoryId: id } : x)))
+              }
+            />
+          </div>
+          <input
+            inputMode="decimal"
+            value={r.amount}
+            placeholder="0.00"
+            aria-label={`Split ${i + 1} amount`}
+            onChange={(e) =>
+              setRows(
+                rows.map((x, j) =>
+                  j === i ? { ...x, amount: e.target.value } : x,
+                ),
+              )
+            }
+            style={{
+              width: 90,
+              background: 'var(--bg)',
+              border: '1px solid var(--line)',
+              borderRadius: 10,
+              padding: '10px 12px',
+              fontSize: 15,
+              minHeight: 44,
+            }}
+          />
+          {rows.length > 1 && (
+            <button
+              className="icon-btn"
+              aria-label="Remove split row"
+              onClick={() => setRows(rows.filter((_, j) => j !== i))}
+              style={{ width: 44, height: 44 }}
+            >
+              <X size={16} />
+            </button>
+          )}
+        </div>
+      ))}
+      <button
+        className="muted"
+        style={{ fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 4, padding: '6px 0' }}
+        onClick={() =>
+          setRows([...rows, { categoryId: 'uncategorized', amount: '' }])
+        }
+      >
+        <Plus size={14} /> Add row
+      </button>
+      <div
+        className="muted"
+        style={{
+          fontSize: 14,
+          marginTop: 8,
+          color: Math.abs(remaining) < 0.005 ? 'var(--good)' : 'var(--warn)',
+        }}
+      >
+        {remaining > 0
+          ? `$${remaining.toFixed(2)} left to assign`
+          : remaining < 0
+            ? `$${Math.abs(remaining).toFixed(2)} over`
+            : 'Totals match'}
+      </div>
+      {error && <p className="error">{error}</p>}
+      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+        <button className="btn btn-secondary" onClick={onCancel}>
+          Cancel
+        </button>
+        <button className="btn" onClick={save} disabled={!valid || saving}>
+          {saving ? 'Saving…' : 'Save split'}
+        </button>
       </div>
     </div>
   );

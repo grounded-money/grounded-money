@@ -59,7 +59,7 @@ export interface Transaction {
   reviewed?: boolean;
   pending?: boolean;
   source?: 'plaid' | 'manual';
-  splits?: { categoryId: string; amount: number }[];
+  splits?: SplitPart[];
 }
 
 export interface Category {
@@ -68,6 +68,38 @@ export interface Category {
   group: 'bills' | 'spending' | 'income' | 'excluded';
   icon: string;
   color: string;
+  custom?: boolean;
+  hidden?: boolean;
+}
+
+export interface RuleActions {
+  categoryId?: string;
+  customName?: string;
+  addTags?: string[];
+  ignore?: IgnoreState;
+}
+
+export interface Rule {
+  id: string;
+  match: 'contains' | 'exact';
+  text: string;
+  actions: RuleActions;
+  enabled: boolean;
+  priority: number;
+  matchCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TagRecord {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface SplitPart {
+  categoryId: string;
+  amount: number; // integer cents
 }
 
 export interface TransactionsResponse {
