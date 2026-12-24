@@ -11,7 +11,6 @@ import {
   Spending,
 } from './screens/Placeholders';
 import { TabBar, type Tab } from './components/TabBar';
-import { UpdateBanner } from './components/UpdateBanner';
 import './app.css';
 
 function todayLabel() {
@@ -79,7 +78,6 @@ export default function App() {
   return (
     <AuthProvider>
       <Shell />
-      <UpdateBanner />
     </AuthProvider>
   );
 }
