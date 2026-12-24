@@ -78,6 +78,7 @@ export function Home() {
   const [expanded, setExpanded] = useState<GroupKey | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [showCashInfo, setShowCashInfo] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -322,6 +323,8 @@ export function Home() {
               <button
                 className="icon-btn"
                 aria-label="What is cash after cards?"
+                aria-expanded={showCashInfo}
+                onClick={() => setShowCashInfo((v) => !v)}
                 style={{ width: 28, height: 28 }}
               >
                 <Info size={16} />
@@ -329,6 +332,12 @@ export function Home() {
             </span>
             <span style={{ fontWeight: 600 }}>{formatMoney(cashAfterCards)}</span>
           </div>
+        )}
+        {showCashInfo && (checking !== 0 || cards !== 0) && (
+          <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>
+            Your checking balance minus your credit card balances — the cash
+            you truly have once card balances are covered.
+          </p>
         )}
 
         {data && data.accounts.length === 0 && (

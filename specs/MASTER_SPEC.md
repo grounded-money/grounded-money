@@ -45,9 +45,9 @@ Stack, Cognito with MFA, app shell, tabs, theme.
 
 ### 2. Link banks and see balances
 Linking, connection counter, accounts on Home, Linked accounts, daily snapshot.
-- [ ] Link a Sandbox bank; accounts appear with group totals.
-- [ ] "Cash after cards" equals checking minus cards.
-- [ ] Connection count goes up by one, and does not change after closing and reopening.
+- [x] Link a Sandbox bank; accounts appear with group totals.
+- [x] "Cash after cards" equals checking minus cards.
+- [x] Connection count goes up by one, and does not change after closing and reopening.
 
 ### 3. Transactions
 Sync, webhooks, refresh, Activity, search, filters, detail sheet (category, rename, note, ignore, tax deductible), Reconnect.
