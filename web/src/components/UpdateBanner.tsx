@@ -22,7 +22,7 @@ export function UpdateBanner() {
         position: 'fixed',
         left: 0,
         right: 0,
-        bottom: 'calc(var(--tabbar-h, 64px) + env(safe-area-inset-bottom))',
+        bottom: 'calc(var(--tabbar-h, 64px) + env(safe-area-inset-bottom) + 8px)',
         zIndex: 100,
         display: 'flex',
         alignItems: 'center',

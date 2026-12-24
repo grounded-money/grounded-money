@@ -26,16 +26,12 @@ body,
   margin: 0;
 }
 
-/* Use the dynamic viewport height so mobile browser chrome doesn't
-   leave dead space below the tab bar in the installed PWA. */
-#root {
-  height: 100dvh;
-}
-
 body {
   background: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 button {
