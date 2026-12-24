@@ -134,11 +134,15 @@ export function confirmMfaCode(
   code: string,
 ): Promise<AuthState> {
   return new Promise((resolve, reject) => {
-    user.sendMFACode(code, {
-      onSuccess: (session) =>
-        resolve({ status: 'signedIn', email: emailFromSession(session) }),
-      onFailure: (err: Error) => reject(err),
-    });
+    user.sendMFACode(
+      code,
+      {
+        onSuccess: (session) =>
+          resolve({ status: 'signedIn', email: emailFromSession(session) }),
+        onFailure: (err: Error) => reject(err),
+      },
+      'SOFTWARE_TOKEN_MFA',
+    );
   });
 }
 
