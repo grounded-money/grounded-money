@@ -67,7 +67,7 @@ function Shell() {
             <Bell size={22} />
           </button>
         </header>
-        <main className="main">
+        <main className={`main${tab === 'activity' ? ' main-activity' : ''}`}>
           <Screen onSeeAll={onSeeAll} />
         </main>
       </div>

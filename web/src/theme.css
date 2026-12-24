@@ -26,10 +26,10 @@ body,
   margin: 0;
 }
 
-/* Use the dynamic viewport height so mobile browser chrome doesn't
-   leave dead space below the tab bar in the installed PWA. */
+/* Keep the app layout stable when mobile browser chrome or the keyboard changes. */
 #root {
-  height: 100dvh;
+  height: 100vh;
+  height: 100svh;
 }
 
 body {

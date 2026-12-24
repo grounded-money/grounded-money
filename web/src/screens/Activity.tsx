@@ -148,7 +148,7 @@ export function Activity() {
   }, [load]);
 
   return (
-    <section aria-label="Activity">
+    <section className="activity-page" aria-label="Activity">
       <div className="activity-head">
         <div className="month-nav">
           <button
@@ -211,43 +211,45 @@ export function Activity() {
         </button>
       </div>
 
-      {error && <p className="error">{error}</p>}
+      <div className="activity-scroll">
+        {error && <p className="error">{error}</p>}
 
-      {loading ? (
-        <div className="card">
-          <p className="muted">Loading transactions…</p>
-        </div>
-      ) : groups.length === 0 ? (
-        <div className="card">
-          <p className="muted" style={{ margin: 0 }}>
-            {q || activeFilterCount
-              ? 'No transactions match.'
-              : 'No transactions this month yet. Pull to refresh or add one.'}
-          </p>
-        </div>
-      ) : (
-        groups.map(([date, txns]) => (
-          <div key={date} className="txn-day">
-            <div className="txn-day-label muted">{txnDayLabel(date)}</div>
-            <div className="card txn-list">
-              {txns.map((t) => (
-                <TxnRow
-                  key={t.id}
-                  txn={t}
-                  category={categoryById.get(t.categoryId)}
-                  onClick={() => setDetail(t)}
-                />
-              ))}
-            </div>
+        {loading ? (
+          <div className="card">
+            <p className="muted">Loading transactions…</p>
           </div>
-        ))
-      )}
+        ) : groups.length === 0 ? (
+          <div className="card">
+            <p className="muted" style={{ margin: 0 }}>
+              {q || activeFilterCount
+                ? 'No transactions match.'
+                : 'No transactions this month yet. Pull to refresh or add one.'}
+            </p>
+          </div>
+        ) : (
+          groups.map(([date, txns]) => (
+            <div key={date} className="txn-day">
+              <div className="txn-day-label muted">{txnDayLabel(date)}</div>
+              <div className="card txn-list">
+                {txns.map((t) => (
+                  <TxnRow
+                    key={t.id}
+                    txn={t}
+                    category={categoryById.get(t.categoryId)}
+                    onClick={() => setDetail(t)}
+                  />
+                ))}
+              </div>
+            </div>
+          ))
+        )}
 
-      {data && data.total > (data.transactions.length ?? 0) && (
-        <p className="muted" style={{ fontSize: 13, textAlign: 'center' }}>
-          Showing newest {data.transactions.length} of {data.total}
-        </p>
-      )}
+        {data && data.total > (data.transactions.length ?? 0) && (
+          <p className="muted" style={{ fontSize: 13, textAlign: 'center' }}>
+            Showing newest {data.transactions.length} of {data.total}
+          </p>
+        )}
+      </div>
 
       {detail && (
         <TxnDetail
@@ -433,6 +435,9 @@ function AddTxnSheet({
         accountId: accountId || null,
         note: note || undefined,
       });
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
       onAdded();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save');
