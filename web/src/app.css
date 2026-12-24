@@ -57,13 +57,13 @@
   min-height: 0;
   overflow-y: auto;
   padding: 16px;
-  padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 16px);
+  padding-bottom: calc(var(--tabbar-h) + 16px);
 }
 
 .tabbar {
   display: flex;
   position: fixed;
-  bottom: 0;
+  bottom: calc(0px - env(safe-area-inset-bottom));
   left: 0;
   right: 0;
   flex-shrink: 0;
