@@ -28,10 +28,10 @@ Replace Rocket Money for a two-person household with our own installable PWA: se
 
 ## Before coding (done by us, not the agent)
 
-- [ ] Create the free GitHub organization for the app's own web address
-- [ ] Apply for the Plaid Trial; get Sandbox keys
-- [ ] Choose the AWS region with DynamoDB headroom
-- [ ] Create the private Slack channel and webhook
+- [x] Create the free GitHub organization for the app's own web address
+- [x] Apply for the Plaid Trial; get Sandbox keys
+- [x] Choose the AWS region with DynamoDB headroom
+- [x] Create the private Slack channel and webhook
 
 ## Slices
 
@@ -118,9 +118,3 @@ Desktop layout, loading, empty and error states, accessibility pass.
 - [ ] Both of us can do a week of normal use without opening Rocket Money.
 
 Before cancelling Rocket Money: take a final CSV export and save copies of budgets and rules.
-
-## Proposed, to confirm
-
-- Fund math (BACKEND_SPEC section 5)
-- Weekly summary Sunday 18:00
-- "Left for savings" is computed, not editable

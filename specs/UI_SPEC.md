@@ -209,9 +209,3 @@ Build order and manual tests are in `MASTER_SPEC.md`.
 - **End to end** (Playwright, mocked API): sign in, edit a transaction, set a budget, import a file.
 - **Devices:** iPhone and Android installed PWA; 360px and 1200px widths; safe areas.
 - **Accessibility:** keyboard use, labelled controls and charts, contrast at least 4.5:1, status not shown by color alone.
-
-## 15. To confirm
-
-- Whether "Left for savings" should be editable rather than computed
-- Weekly summary day and time
-- "Cash after cards" and "Include home" kept as proposed

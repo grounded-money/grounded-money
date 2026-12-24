@@ -122,9 +122,3 @@ Build order and manual tests are in `MASTER_SPEC.md`. Use made-up fixtures only.
 - **Security:** missing, expired and wrong-audience tokens are refused; foreign origins get no CORS access; unsigned or altered webhooks are rejected.
 - **Sandbox:** link, sync, reconnect and webhook end to end on `dev`.
 - **Tooling:** provide scripts to reset a Sandbox login, fire a webhook, run the digest now and load fixtures. They must refuse to run against `prod`.
-
-## 9. Proposed, to confirm
-
-- Fund math in section 5
-- Weekly summary on Sunday at 18:00
-- 180 days of Plaid history
