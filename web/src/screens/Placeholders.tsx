@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { LinkedAccounts } from './LinkedAccounts';
 
@@ -44,42 +45,37 @@ export function More() {
   }
 
   return (
-    <section aria-label="More">
-      <div
-        className="card"
-        style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
-      >
-        <h2 style={{ marginTop: 0, marginBottom: 8 }}>More</h2>
+    <section className="more-page" aria-label="More">
+      <header className="more-heading">
+        <h2>More</h2>
         {state.status === 'signedIn' && state.email && (
-          <p className="muted" style={{ margin: '0 0 8px' }}>
+          <p className="muted">
             Signed in as {state.email}
           </p>
         )}
-        <button
-          className="icon-btn"
-          style={{ justifyContent: 'flex-start', color: 'var(--text)' }}
-          onClick={() => setView('linked')}
-        >
-          Linked accounts
+      </header>
+      <nav className="more-menu card" aria-label="Settings">
+        <button className="more-menu-item" onClick={() => setView('linked')}>
+          <span>Linked accounts</span>
+          <ChevronRight size={20} aria-hidden />
         </button>
         {menuItems.map((label) => (
           <button
             key={label}
-            className="icon-btn"
-            style={{ justifyContent: 'flex-start', color: 'var(--muted)' }}
+            className="more-menu-item"
             disabled
           >
-            {label}
+            <span>{label}</span>
+            <span className="more-menu-status">Coming soon</span>
           </button>
         ))}
-        <button
-          className="btn btn-secondary"
-          style={{ marginTop: 12 }}
-          onClick={signOut}
-        >
-          Sign out
-        </button>
-      </div>
+      </nav>
+      <button
+        className="btn btn-secondary more-sign-out"
+        onClick={signOut}
+      >
+        Sign out
+      </button>
     </section>
   );
 }

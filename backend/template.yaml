@@ -124,7 +124,10 @@ Resources:
             TableName: !Ref DataTable
         - Statement:
             - Effect: Allow
-              Action: ssm:GetParameter
+              Action:
+                - ssm:GetParameter
+                - ssm:PutParameter
+                - ssm:DeleteParameter
               Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/budget/*
 
 Outputs:

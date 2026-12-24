@@ -100,6 +100,65 @@
   color: var(--muted);
 }
 
+.more-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.more-heading h2 {
+  margin: 0 0 8px;
+}
+
+.more-heading p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.more-menu {
+  padding: 0;
+  overflow: hidden;
+}
+
+.more-menu-item {
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  text-align: left;
+}
+
+.more-menu-item:last-child {
+  border-bottom: 0;
+}
+
+.more-menu-item:not(:disabled):hover {
+  background: var(--bg);
+}
+
+.more-menu-item:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.more-menu-item > span:first-child {
+  min-width: 0;
+}
+
+.more-menu-status {
+  flex-shrink: 0;
+  font-size: 13px;
+}
+
+.more-sign-out {
+  width: 100%;
+}
+
 /* Sign-in */
 .signin {
   min-height: 100%;
