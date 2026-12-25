@@ -483,6 +483,44 @@
   cursor: pointer;
 }
 
+.icon-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+
+.icon-choice {
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.icon-choice.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.color-choice {
+  aspect-ratio: 1;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.color-choice.active {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
 .sheet-status {
   min-height: 18px;
   font-size: 13px;

@@ -58,9 +58,9 @@ Sync, webhooks, refresh, Activity, search, filters, detail sheet (category, rena
 
 ### 4. Organize
 Custom categories, rules, tags, splits, manual entries, review queue (only if cheap).
-- [ ] Create a "contains" rule applied to past items; the match count equals what changed.
-- [ ] Split $100 into $60 and $40; a split totalling $90 cannot be saved.
-- [ ] Add a cash purchase, then delete it.
+- [x] Create a "contains" rule applied to past items; the match count equals what changed.
+- [x] Split $100 into $60 and $40; a split totalling $90 cannot be saved.
+- [x] Add a cash purchase, then delete it.
 
 ### 5. Import and export
 CSV preview, matching, undo, export.

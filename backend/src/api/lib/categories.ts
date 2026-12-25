@@ -83,6 +83,13 @@ import { ddb } from './aws.js';
 export class CategoryError extends Error {}
 
 const GROUPS: CategoryGroup[] = ['bills', 'spending', 'income', 'excluded'];
+const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function checkColor(v: unknown) {
+  if (typeof v === 'string' && !COLOR_RE.test(v)) {
+    throw new CategoryError('color must be a #rrggbb hex value');
+  }
+}
 
 function slugify(name: string) {
   return name
@@ -105,8 +112,17 @@ export async function listCategories(): Promise<Category[]> {
     overrides.map((o) => [o.SK as string, o] as const),
   );
   const seeds = SEED_CATEGORIES.map((c) => {
-    const o = ov.get(c.id) as { name?: string; hidden?: boolean } | undefined;
-    return { ...c, name: o?.name ?? c.name, hidden: o?.hidden === true };
+    const o = ov.get(c.id) as
+      | Partial<Category> & { hidden?: boolean }
+      | undefined;
+    return {
+      ...c,
+      name: o?.name ?? c.name,
+      group: o?.group ?? c.group,
+      icon: o?.icon ?? c.icon,
+      color: o?.color ?? c.color,
+      hidden: o?.hidden === true,
+    };
   });
   return [
     ...(custom as unknown as Category[]),
@@ -119,6 +135,7 @@ export async function createCategory(body: Record<string, unknown>) {
   if (!name) throw new CategoryError('name is required');
   const group = String(body.group ?? 'spending') as CategoryGroup;
   if (!GROUPS.includes(group)) throw new CategoryError('invalid group');
+  checkColor(body.color);
   let id = slugify(name) || `cat-${randomBytes(3).toString('hex')}`;
   if (isSeedCategory(id) || (await getItem('CAT', id))) {
     id = `${id}-${randomBytes(2).toString('hex')}`;
@@ -154,8 +171,9 @@ export async function updateCategory(id: string, body: Record<string, unknown>) 
   if (body.icon !== undefined && typeof body.icon === 'string') {
     updates.icon = body.icon;
   }
-  if (body.color !== undefined && typeof body.color === 'string') {
-    updates.color = body.color;
+  if (body.color !== undefined) {
+    checkColor(body.color);
+    if (typeof body.color === 'string') updates.color = body.color;
   }
   if (body.group !== undefined && GROUPS.includes(body.group as CategoryGroup)) {
     updates.group = body.group;

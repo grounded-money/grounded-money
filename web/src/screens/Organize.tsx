@@ -289,7 +289,9 @@ function CategoryForm({
         await updateCategory(category.id, {
           name: name.trim(),
           hidden,
-          ...(isSeed ? {} : { icon, color, group }),
+          icon,
+          color,
+          ...(isSeed ? {} : { group }),
         });
       }
       onSaved();
@@ -325,49 +327,45 @@ function CategoryForm({
           </select>
         </div>
       )}
-      {!isSeed && (
-        <>
-          <div className="field">
-            <label>Icon</label>
-            <div className="icon-grid">
-              {ICON_CHOICES.map((key) => {
-                const Icon = CATEGORY_ICONS[key];
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-label={key}
-                    aria-pressed={icon === key}
-                    className={`icon-choice${icon === key ? ' active' : ''}`}
-                    onClick={() => setIcon(key)}
-                  >
-                    <Icon size={20} />
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="field">
-            <label>Color</label>
-            <div className="icon-grid">
-              {COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  aria-label={`Color ${c}`}
-                  aria-pressed={color === c}
-                  className={`color-choice${color === c ? ' active' : ''}`}
-                  style={{ background: c }}
-                  onClick={() => setColor(c)}
-                />
-              ))}
-            </div>
-          </div>
-        </>
-      )}
+      <div className="field">
+        <label>Icon</label>
+        <div className="icon-grid">
+          {ICON_CHOICES.map((key) => {
+            const Icon = CATEGORY_ICONS[key];
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-label={key}
+                aria-pressed={icon === key}
+                className={`icon-choice${icon === key ? ' active' : ''}`}
+                onClick={() => setIcon(key)}
+              >
+                <Icon size={20} />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="field">
+        <label>Color</label>
+        <div className="icon-grid">
+          {COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              aria-label={`Color ${c}`}
+              aria-pressed={color === c}
+              className={`color-choice${color === c ? ' active' : ''}`}
+              style={{ background: c }}
+              onClick={() => setColor(c)}
+            />
+          ))}
+        </div>
+      </div>
       {!isNew && (
         <label className="switch-row">
-          <span>Hidden from pickers</span>
+          <span>Hidden</span>
           <input
             type="checkbox"
             role="switch"

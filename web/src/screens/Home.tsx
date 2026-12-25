@@ -7,6 +7,7 @@ import {
   usePlaidLinkFlow,
 } from '../plaid/usePlaidLinkFlow';
 import { CategoryIcon } from '../components/CategoryIcon';
+import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
 import { formatMoney, timeAgo } from '../utils/format';
 import type {
@@ -97,6 +98,7 @@ export function Home({
   const [confirming, setConfirming] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [showCashInfo, setShowCashInfo] = useState(false);
+  const [detail, setDetail] = useState<Transaction | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -472,11 +474,41 @@ export function Home({
               key={t.id}
               txn={t}
               category={categoryById.get(t.categoryId)}
-              onClick={onSeeAll}
+              onClick={() => setDetail(t)}
             />
           ))
         )}
       </div>
+
+      {detail && (
+        <TxnDetail
+          txn={detail}
+          categories={categories}
+          onClose={() => setDetail(null)}
+          onUpdated={(updated) => {
+            const prev = recent.find((r) => r.id === updated.id);
+            setDetail(updated);
+            setRecent((list) =>
+              list.map((x) => (x.id === updated.id ? updated : x)),
+            );
+            if (prev) {
+              const wasReview =
+                !prev.reviewed && prev.categoryId === 'uncategorized';
+              const isReview =
+                !updated.reviewed && updated.categoryId === 'uncategorized';
+              if (wasReview && !isReview) {
+                setReviewCount((c) => Math.max(0, c - 1));
+              } else if (!wasReview && isReview) {
+                setReviewCount((c) => c + 1);
+              }
+            }
+          }}
+          onDeleted={() => {
+            setDetail(null);
+            load();
+          }}
+        />
+      )}
     </section>
   );
 }
