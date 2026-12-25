@@ -506,21 +506,38 @@ export function buildPlan(
 
 // ---------- DB context ----------
 
-async function loadContext() {
-  const [all, cats, tagRes] = await Promise.all([
-    scanAll(),
-    listCategories(),
+function monthsCovering(minDate: string, maxDate: string): string[] {
+  // CSV match window is ±3 days, so pad the range by a few days each side.
+  const lo = new Date(Date.parse(`${minDate}T00:00:00Z`) - 4 * 86400000);
+  const hi = new Date(Date.parse(`${maxDate}T00:00:00Z`) + 4 * 86400000);
+  const months: string[] = [];
+  const d = new Date(Date.UTC(lo.getUTCFullYear(), lo.getUTCMonth(), 1));
+  const end = new Date(Date.UTC(hi.getUTCFullYear(), hi.getUTCMonth(), 1));
+  while (d <= end) {
+    months.push(d.toISOString().slice(0, 7));
+    d.setUTCMonth(d.getUTCMonth() + 1);
+  }
+  return months;
+}
+
+async function loadContext(minDate?: string | null, maxDate?: string | null) {
+  // Query only the partitions we need — a full-table scan is too slow (and
+  // too expensive in RCU) once the table holds real transaction history.
+  const months =
+    minDate && maxDate ? monthsCovering(minDate, maxDate) : [];
+  const [acctRows, itemRows, tagRows, cats, txnPages] = await Promise.all([
+    queryAll('ACCT'),
+    queryAll('ITEM'),
     queryAll('TAG'),
+    listCategories(),
+    Promise.all(months.map((m) => queryAll(`TXN#${m}`))),
   ]);
-  const items = all.filter(
-    (r) => r.PK === 'ITEM' && r.SK !== '#count',
-  ) as Record<string, unknown>[];
+  const items = itemRows.filter((r) => r.SK !== '#count');
   const institutionByItem = new Map(
     items.map((i) => [i.SK as string, (i.institution as string) ?? ''] as const),
   );
   const accounts: AccountCtx[] = [];
-  for (const a of all) {
-    if (a.PK !== 'ACCT') continue;
+  for (const a of acctRows) {
     const inst =
       (a.importInstitution as string | undefined) ??
       institutionByItem.get(a.itemId as string) ??
@@ -540,8 +557,7 @@ async function loadContext() {
   }
   const txns: TxnCtx[] = [];
   const hashCounts = new Map<string, number>();
-  for (const r of all) {
-    if (typeof r.PK !== 'string' || !r.PK.startsWith('TXN#')) continue;
+  for (const r of txnPages.flat()) {
     txns.push({
       id: r.id as string,
       month: r.month as string,
@@ -562,13 +578,11 @@ async function loadContext() {
     if (!categoryIds.has(norm(c.name))) categoryIds.set(norm(c.name), c.id);
   }
   const tagNames = new Set<string>();
-  for (const t of tagRes) tagNames.add(norm(t.name as string));
+  for (const t of tagRows) tagNames.add(norm(t.name as string));
   // Tags used on transactions but with no TAG record still count as known.
-  for (const r of all) {
-    if (typeof r.PK === 'string' && r.PK.startsWith('TXN#')) {
-      for (const t of (r.tags as string[] | undefined) ?? []) {
-        tagNames.add(norm(t));
-      }
+  for (const r of txnPages.flat()) {
+    for (const t of (r.tags as string[] | undefined) ?? []) {
+      tagNames.add(norm(t));
     }
   }
   return { accounts, txns, categoryIds, tagNames, hashCounts };
@@ -593,7 +607,8 @@ function previewOf(plan: ImportPlan) {
 
 export async function previewImport(csv: string) {
   const parsed = parseCsv(csv);
-  const ctx = await loadContext();
+  const dates = parsed.rows.map((r) => r.date).sort();
+  const ctx = await loadContext(dates[0], dates[dates.length - 1]);
   return previewOf(buildPlan(parsed, ctx));
 }
 
@@ -876,7 +891,8 @@ export async function startImport(csv: string, filename?: string) {
   if (parsed.rows.length === 0 && parsed.unparsed.length === 0) {
     throw new ImportError('No rows found in file');
   }
-  const ctx = await loadContext();
+  const dates = parsed.rows.map((r) => r.date).sort();
+  const ctx = await loadContext(dates[0], dates[dates.length - 1]);
   const plan = buildPlan(parsed, ctx);
   const batchId = `imp-${Date.now().toString(36)}-${randomBytes(2).toString('hex')}`;
 
