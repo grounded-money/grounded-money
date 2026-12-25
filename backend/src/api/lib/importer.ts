@@ -685,13 +685,50 @@ function snapshotPrev(rec: Record<string, unknown>) {
   return prev;
 }
 
+// Commit is split into two phases so large files fit the table's provisioned
+// throughput (and the Lambda timeout): startImport parses + plans + persists
+// the action list; stepImport applies one chunk per call, paced under the
+// write-capacity limit, resumable via the batch cursor.
+const PLAN_CHUNK = 200; // actions per plan item == actions per step call
+const WRITE_INTERVAL_MS = 150; // ~6-7 writes/sec, safely under 20 WCU
+
+let lastWriteAt = 0;
+async function pacedPut(item: Record<string, unknown>) {
+  const wait = WRITE_INTERVAL_MS - (Date.now() - lastWriteAt);
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastWriteAt = Date.now();
+  await putItem(item);
+}
+
+interface StoredAction {
+  type: 'match' | 'split' | 'new';
+  row?: ParsedRow;
+  rows?: ParsedRow[];
+  txnId?: string;
+  accountId?: string;
+  categoryId?: string;
+  splitParts?: { categoryId: string; amountCents: number; csvHash: string }[];
+}
+
+function serializeAction(a: PlanAction): StoredAction {
+  return {
+    type: a.type,
+    row: a.row,
+    rows: a.rows,
+    txnId: a.txn?.id,
+    accountId: a.accountId,
+    categoryId: a.categoryId,
+    splitParts: a.splitParts,
+  };
+}
+
 async function writeTxnRecord(rec: Record<string, unknown>) {
   const id = rec.id as string;
   const month = rec.month as string;
   const date = rec.date as string;
   // Imports never move dates, so a plain put + pointer suffices.
-  await putItem({ ...rec, PK: `TXN#${month}`, SK: txnSK(date, id) });
-  await putItem({
+  await pacedPut({ ...rec, PK: `TXN#${month}`, SK: txnSK(date, id) });
+  await pacedPut({
     PK: `TID#${id}`,
     SK: '-',
     id,
@@ -701,18 +738,19 @@ async function writeTxnRecord(rec: Record<string, unknown>) {
   });
 }
 
-async function applyMatch(
-  action: PlanAction,
-  batchId: string,
-  prevChunks: Record<string, unknown>[][],
-) {
-  const row = action.row!;
-  const txn = action.txn!;
-  const rec = txn.rec;
-  const prev = snapshotPrev(rec);
-  prevChunks[prevChunks.length - 1].push({ id: txn.id, prev });
+async function getTxnRec(id: string) {
+  const ptr = await getItem(`TID#${id}`, '-');
+  if (!ptr) return null;
+  return getItem(`TXN#${ptr.month}`, txnSK(ptr.date as string, id));
+}
 
-  const fields = fieldsForRow(row, action.categoryId);
+async function applyMatchAction(
+  a: StoredAction,
+  batchId: string,
+  rec: Record<string, unknown>,
+) {
+  const prev = snapshotPrev(rec);
+  const fields = fieldsForRow(a.row!, a.categoryId!);
   const userEdited = new Set<string>(
     (rec.userEdited as string[] | undefined) ?? [],
   );
@@ -723,23 +761,25 @@ async function applyMatch(
     }
   }
   rec.userEdited = [...userEdited];
-  rec.csvHashes = [...new Set([...(rec.csvHashes as string[] | undefined) ?? [], row.csvHash])];
+  rec.csvHashes = [
+    ...new Set([
+      ...(rec.csvHashes as string[] | undefined) ?? [],
+      a.row!.csvHash,
+    ]),
+  ];
   rec.importBatch = batchId;
   rec.updatedAt = now();
-  await putItem(rec);
+  await pacedPut(rec);
+  return prev;
 }
 
-async function applySplit(
-  action: PlanAction,
+async function applySplitAction(
+  a: StoredAction,
   batchId: string,
-  prevChunks: Record<string, unknown>[][],
+  rec: Record<string, unknown>,
 ) {
-  const txn = action.txn!;
-  const rec = txn.rec;
   const prev = snapshotPrev(rec);
-  prevChunks[prevChunks.length - 1].push({ id: txn.id, prev });
-
-  const parts = (action.splitParts ?? []).map((p) => ({
+  const parts = (a.splitParts ?? []).map((p) => ({
     categoryId: p.categoryId,
     amount: p.amountCents,
   }));
@@ -753,15 +793,16 @@ async function applySplit(
   const hashes = new Set(
     (rec.csvHashes as string[] | undefined) ?? [],
   );
-  for (const p of action.splitParts ?? []) hashes.add(p.csvHash);
+  for (const p of a.splitParts ?? []) hashes.add(p.csvHash);
   rec.csvHashes = [...hashes];
   rec.importBatch = batchId;
   rec.updatedAt = now();
-  await putItem(rec);
+  await pacedPut(rec);
+  return prev;
 }
 
-async function applyNew(action: PlanAction, batchId: string) {
-  const row = action.row!;
+async function applyNewAction(a: StoredAction, batchId: string) {
+  const row = a.row!;
   const month = monthOf(row.date);
   const id = `i-${randomBytes(5).toString('hex')}`;
   const rec = {
@@ -770,14 +811,14 @@ async function applyNew(action: PlanAction, batchId: string) {
     id,
     month,
     date: row.date,
-    accountId: action.accountId,
+    accountId: a.accountId,
     amount: row.amountCents,
     name: row.name,
     merchantName: null,
     description: row.description || null,
     originalDate: row.originalDate || null,
     plaidCategory: null,
-    categoryId: action.categoryId,
+    categoryId: a.categoryId,
     customName: row.customName || null,
     note: row.note || null,
     tags: row.tags,
@@ -797,7 +838,7 @@ async function applyNew(action: PlanAction, batchId: string) {
   return id;
 }
 
-export async function commitImport(csv: string, filename?: string) {
+export async function startImport(csv: string, filename?: string) {
   const parsed = parseCsv(csv);
   if (parsed.rows.length === 0 && parsed.unparsed.length === 0) {
     throw new ImportError('No rows found in file');
@@ -808,46 +849,17 @@ export async function commitImport(csv: string, filename?: string) {
 
   for (const a of plan.accounts) await ensureAccount(a);
   for (const name of plan.newCategories) {
-    // categoryId was derived from the name hash inside buildPlan.
     const id = `imported-${sha1(norm(name)).slice(0, 10)}`;
     await ensureCategory(name, id);
   }
   for (const t of plan.newTags) await ensureTag(t);
 
-  const createdIds: string[] = [];
-  const matchedIds: string[] = [];
-  const prevChunks: Record<string, unknown>[][] = [[]];
-  let matched = 0;
-  let splitGroups = 0;
-  let created = 0;
-
-  for (const action of plan.actions) {
-    if (action.type === 'match') {
-      await applyMatch(action, batchId, prevChunks);
-      matchedIds.push(action.txn!.id);
-      matched++;
-    } else if (action.type === 'split') {
-      await applySplit(action, batchId, prevChunks);
-      matchedIds.push(action.txn!.id);
-      splitGroups++;
-    } else {
-      const id = await applyNew(action, batchId);
-      createdIds.push(id);
-      created++;
-    }
-    if (prevChunks[prevChunks.length - 1].length >= 40) {
-      prevChunks.push([]);
-    }
-  }
-
-  // Persist prev snapshots in chunks so the batch record stays small.
-  for (let i = 0; i < prevChunks.length; i++) {
-    if (prevChunks[i].length === 0) continue;
+  for (let i = 0; i < plan.actions.length; i += PLAN_CHUNK) {
     await putItem({
       PK: 'IMPORT',
-      SK: `${batchId}#prev#${i}`,
+      SK: `${batchId}#plan#${Math.floor(i / PLAN_CHUNK)}`,
       batchId,
-      prevs: prevChunks[i],
+      actions: plan.actions.slice(i, i + PLAN_CHUNK).map(serializeAction),
     });
   }
 
@@ -858,21 +870,126 @@ export async function commitImport(csv: string, filename?: string) {
     filename: filename ?? null,
     createdAt: now(),
     undone: false,
-    counts: {
+    status: 'committing',
+    cursor: 0,
+    totalActions: plan.actions.length,
+    created: 0,
+    matched: 0,
+    splitGroups: 0,
+    prevCalls: 0,
+    idCalls: 0,
+    stats: {
       rows: plan.stats.rows,
-      created,
-      matched,
-      splitGroups,
       duplicates: plan.stats.duplicates,
       uncertain: plan.stats.uncertainRows,
       unparsed: plan.unparsed.length,
     },
-    createdIds,
-    matchedIds,
   };
   await putItem(batch);
-  const { PK: _p, SK: _s, ...rest } = batch;
-  return { batch: rest, preview: previewOf(plan) };
+  return { batchId, total: plan.actions.length, preview: previewOf(plan) };
+}
+
+export async function stepImport(batchId: string) {
+  const batch = await getItem('IMPORT', batchId);
+  if (!batch) throw new ImportError('Import batch not found');
+  if (batch.undone === true) throw new ImportError('Import was undone');
+  const total = (batch.totalActions as number) ?? 0;
+  const cursor = (batch.cursor as number) ?? 0;
+  if (batch.status === 'done' || cursor >= total) {
+    if (batch.status !== 'done') {
+      await putItem({ ...batch, status: 'done', finishedAt: now() });
+    }
+    return {
+      done: true,
+      processed: total,
+      total,
+      counts: {
+        created: (batch.created as number) ?? 0,
+        matched: (batch.matched as number) ?? 0,
+        splitGroups: (batch.splitGroups as number) ?? 0,
+      },
+    };
+  }
+
+  const chunkIdx = Math.floor(cursor / PLAN_CHUNK);
+  const planItem = await getItem('IMPORT', `${batchId}#plan#${chunkIdx}`);
+  const actions = (planItem?.actions as StoredAction[] | undefined) ?? [];
+  const prevs: { id: string; prev: Record<string, unknown> }[] = [];
+  const createdHere: string[] = [];
+  const matchedHere: string[] = [];
+  let created = 0;
+  let matched = 0;
+  let splitGroups = 0;
+  let skipped = 0;
+
+  for (const a of actions) {
+    if (a.type === 'match' || a.type === 'split') {
+      const rec = a.txnId ? await getTxnRec(a.txnId) : null;
+      if (!rec) {
+        skipped++;
+        continue;
+      }
+      const prev =
+        a.type === 'match'
+          ? await applyMatchAction(a, batchId, rec)
+          : await applySplitAction(a, batchId, rec);
+      prevs.push({ id: a.txnId!, prev });
+      matchedHere.push(a.txnId!);
+      if (a.type === 'match') matched++;
+      else splitGroups++;
+    } else {
+      createdHere.push(await applyNewAction(a, batchId));
+      created++;
+    }
+  }
+
+  const newCursor = cursor + actions.length;
+  const done = newCursor >= total;
+  const prevCalls = (batch.prevCalls as number) ?? 0;
+  const idCalls = (batch.idCalls as number) ?? 0;
+  if (prevs.length > 0) {
+    await putItem({
+      PK: 'IMPORT',
+      SK: `${batchId}#prev#${prevCalls}`,
+      batchId,
+      prevs,
+    });
+  }
+  if (createdHere.length > 0 || matchedHere.length > 0) {
+    await putItem({
+      PK: 'IMPORT',
+      SK: `${batchId}#ids#${idCalls}`,
+      batchId,
+      created: createdHere,
+      matched: matchedHere,
+    });
+  }
+
+  const updated: Record<string, unknown> = {
+    ...batch,
+    cursor: newCursor,
+    status: done ? 'done' : 'committing',
+    created: ((batch.created as number) ?? 0) + created,
+    matched: ((batch.matched as number) ?? 0) + matched,
+    splitGroups: ((batch.splitGroups as number) ?? 0) + splitGroups,
+    prevCalls: prevCalls + (prevs.length > 0 ? 1 : 0),
+    idCalls: idCalls + (createdHere.length > 0 || matchedHere.length > 0 ? 1 : 0),
+  };
+  if (done) updated.finishedAt = now();
+  else delete updated.finishedAt;
+  await putItem(updated);
+
+  return {
+    done,
+    processed: newCursor,
+    total,
+    counts: {
+      created: updated.created as number,
+      matched: updated.matched as number,
+      splitGroups: updated.splitGroups as number,
+      skipped,
+    },
+  };
 }
 
 // ---------- undo / list ----------
@@ -880,12 +997,18 @@ export async function commitImport(csv: string, filename?: string) {
 export async function listImports() {
   const all = await queryAll('IMPORT');
   return all
-    .filter((r) => !String(r.SK).includes('#prev#'))
+    .filter((r) => !String(r.SK).includes('#'))
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
     .map(({ PK: _p, SK: _s, createdIds, matchedIds, ...rest }) => ({
       ...rest,
-      created: (createdIds as string[] | undefined)?.length ?? 0,
-      matched: (matchedIds as string[] | undefined)?.length ?? 0,
+      created:
+        typeof rest.created === 'number'
+          ? rest.created
+          : ((createdIds as string[] | undefined)?.length ?? 0),
+      matched:
+        typeof rest.matched === 'number'
+          ? rest.matched
+          : ((matchedIds as string[] | undefined)?.length ?? 0),
     }));
 }
 
@@ -894,8 +1017,16 @@ export async function undoImport(batchId: string) {
   if (!batch) throw new ImportError('Import batch not found');
   if (batch.undone === true) return { ok: true, alreadyUndone: true };
 
-  // Delete transactions this batch created.
-  for (const id of (batch.createdIds as string[] | undefined) ?? []) {
+  // Delete transactions this batch created (legacy batches store the id list
+  // on the batch record; chunked batches store it in #ids# items).
+  const idChunks = (await queryAll('IMPORT')).filter(
+    (r) => r.batchId === batchId && String(r.SK).includes('#ids#'),
+  );
+  const createdIds = [
+    ...((batch.createdIds as string[] | undefined) ?? []),
+    ...idChunks.flatMap((c) => (c.created as string[] | undefined) ?? []),
+  ];
+  for (const id of createdIds) {
     const ptr = await getItem(`TID#${id}`, '-');
     if (ptr) {
       await deleteItem(`TXN#${ptr.month}`, txnSK(ptr.date as string, id));

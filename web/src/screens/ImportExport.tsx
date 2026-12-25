@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Download, FileUp, Undo2 } from 'lucide-react';
 import {
-  commitImport,
   exportTransactions,
   listImports,
   previewImport,
+  runImport,
+  startImport,
   undoImport,
   type ImportBatch,
   type ImportPreview,
@@ -125,6 +126,7 @@ function ImportCard({
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [committing, setCommitting] = useState(false);
+  const [progress, setProgress] = useState('');
   const [result, setResult] = useState<string>('');
 
   const reset = () => {
@@ -156,12 +158,17 @@ function ImportCard({
     if (!file) return;
     setCommitting(true);
     setError('');
+    setProgress('Starting…');
     try {
-      const res = await commitImport(file.csv, file.name);
-      const c = res.batch.counts;
+      const started = await startImport(file.csv, file.name);
+      const step = await runImport(started.batchId, (p, t) =>
+        setProgress(`Importing… ${p} of ${t}`),
+      );
+      const c = step.counts;
       setResult(
-        `Imported ${c.created ?? 0} new, matched ${c.matched ?? 0}, ` +
-          `skipped ${c.duplicates ?? 0} duplicates.`,
+        `Imported ${c.created} new, matched ${c.matched}` +
+          (c.skipped ? `, skipped ${c.skipped}` : '') +
+          `, skipped ${preview?.stats.duplicates ?? 0} duplicates.`,
       );
       reset();
       onCommitted();
@@ -169,6 +176,7 @@ function ImportCard({
       setError(e instanceof Error ? e.message : 'Import failed');
     } finally {
       setCommitting(false);
+      setProgress('');
     }
   };
 
@@ -220,7 +228,7 @@ function ImportCard({
           </button>
           <button className="btn" onClick={commit} disabled={committing}>
             {committing
-              ? 'Importing…'
+              ? progress || 'Importing…'
               : `Import ${preview.stats.newRows + preview.stats.matched + preview.stats.splitRows} transactions`}
           </button>
         </div>
@@ -375,7 +383,10 @@ function ImportRow({
 }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const c = batch.counts;
+  const [resuming, setResuming] = useState(false);
+  const [progress, setProgress] = useState('');
+  const inProgress = batch.status === 'committing';
+  const duplicates = batch.stats?.duplicates ?? batch.counts?.duplicates ?? 0;
   return (
     <div
       style={{
@@ -391,11 +402,34 @@ function ImportRow({
           {batch.filename ?? 'CSV import'}
         </span>
         <span className="muted" style={{ fontSize: 12 }}>
-          {timeAgo(batch.createdAt)} · {c.created ?? 0} added,{' '}
-          {c.matched ?? 0} matched
-          {(c.duplicates ?? 0) > 0 ? `, ${c.duplicates} duplicates` : ''}
+          {timeAgo(batch.createdAt)} · {batch.created} added,{' '}
+          {batch.matched} matched
+          {duplicates > 0 ? `, ${duplicates} duplicates` : ''}
+          {inProgress &&
+            ` · importing… ${batch.cursor ?? 0} of ${batch.totalActions ?? '?'}`}
         </span>
       </span>
+      {inProgress && (
+        <button
+          className="btn btn-secondary"
+          style={{ minHeight: 34, padding: '4px 10px', fontSize: 13 }}
+          disabled={resuming}
+          onClick={async () => {
+            setResuming(true);
+            try {
+              await runImport(batch.id, (p, t) =>
+                setProgress(`Importing… ${p} of ${t}`),
+              );
+              onUndone();
+            } finally {
+              setResuming(false);
+              setProgress('');
+            }
+          }}
+        >
+          {resuming ? progress || 'Resuming…' : 'Resume'}
+        </button>
+      )}
       {confirming ? (
         <span style={{ display: 'inline-flex', gap: 6 }}>
           <button

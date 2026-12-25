@@ -20,6 +20,14 @@ Parameters:
     Default: sandbox
     AllowedValues: [sandbox, development, production]
     Description: Plaid environment the functions talk to
+  TableRCU:
+    Type: Number
+    Default: 5
+    Description: Provisioned read capacity units (free tier is 25/region/account, shared)
+  TableWCU:
+    Type: Number
+    Default: 5
+    Description: Provisioned write capacity units (free tier is 25/region/account, shared)
 
 Globals:
   Function:
@@ -44,8 +52,8 @@ Resources:
     Properties:
       BillingMode: PROVISIONED
       ProvisionedThroughput:
-        ReadCapacityUnits: 5
-        WriteCapacityUnits: 5
+        ReadCapacityUnits: !Ref TableRCU
+        WriteCapacityUnits: !Ref TableWCU
       AttributeDefinitions:
         - AttributeName: PK
           AttributeType: S

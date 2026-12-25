@@ -39,7 +39,8 @@ import {
 } from './lib/rules.js';
 import { createTag, deleteTag, listTags, TagError } from './lib/tags.js';
 import {
-  commitImport,
+  startImport,
+  stepImport,
   exportCsv,
   ImportError,
   listImports,
@@ -539,13 +540,30 @@ const authedRoutes: Route[] = [
       if (!csv.trim()) return errors(400, ['csv is required']);
       try {
         return ok(
-          await commitImport(
+          await startImport(
             csv,
             typeof body.filename === 'string' ? body.filename : undefined,
           ),
         );
       } catch (e) {
         if (e instanceof ImportError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'POST',
+    pattern: compile('/import/commit/{id}'),
+    handler: async (_e, _a, _b, params) => {
+      try {
+        return ok(await stepImport(params.id));
+      } catch (e) {
+        if (e instanceof ImportError) {
+          return errors(
+            e.message === 'Import batch not found' ? 404 : 400,
+            [e.message],
+          );
+        }
         throw e;
       }
     },

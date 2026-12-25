@@ -30,14 +30,22 @@ export interface ImportPreview {
   unparsed: { row: number; error: string }[];
 }
 
-export interface ImportResult {
-  batch: {
-    id: string;
-    filename: string | null;
-    createdAt: string;
-    counts: Record<string, number>;
-  };
+export interface ImportStart {
+  batchId: string;
+  total: number;
   preview: ImportPreview;
+}
+
+export interface ImportStep {
+  done: boolean;
+  processed: number;
+  total: number;
+  counts: {
+    created: number;
+    matched: number;
+    splitGroups: number;
+    skipped?: number;
+  };
 }
 
 export interface ImportBatch {
@@ -45,6 +53,10 @@ export interface ImportBatch {
   filename: string | null;
   createdAt: string;
   undone: boolean;
+  status?: string;
+  totalActions?: number;
+  cursor?: number;
+  stats?: Record<string, number>;
   counts: Record<string, number>;
   created: number;
   matched: number;
@@ -57,11 +69,32 @@ export function previewImport(csv: string, filename?: string) {
   });
 }
 
-export function commitImport(csv: string, filename?: string) {
-  return api<ImportResult>('/import/commit', {
+export function startImport(csv: string, filename?: string) {
+  return api<ImportStart>('/import/commit', {
     method: 'POST',
     body: { csv, filename },
   });
+}
+
+export function stepImport(id: string) {
+  return api<ImportStep>(`/import/commit/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export async function runImport(
+  batchId: string,
+  onProgress?: (processed: number, total: number) => void,
+): Promise<ImportStep> {
+  let step = await stepImport(batchId);
+  onProgress?.(step.processed, step.total);
+  let guard = 0;
+  while (!step.done && guard++ < 1000) {
+    step = await stepImport(batchId);
+    onProgress?.(step.processed, step.total);
+  }
+  return step;
 }
 
 export function listImports() {
