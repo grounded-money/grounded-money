@@ -14,6 +14,7 @@ const userPool = new CognitoUserPool({
 export type AuthState =
   | { status: 'loading' }
   | { status: 'signedOut' }
+  | { status: 'newPassword'; user: CognitoUser }
   | { status: 'mfaSetup'; user: CognitoUser; secret: string }
   | { status: 'mfaCode'; user: CognitoUser }
   | { status: 'signedIn'; email?: string };
@@ -111,7 +112,29 @@ export function signIn(
       totpRequired: () => resolve({ status: 'mfaCode', user }),
       mfaRequired: () => resolve({ status: 'mfaCode', user }),
       newPasswordRequired: () =>
-        reject(new Error('Password change required. Contact the admin.')),
+        resolve({ status: 'newPassword', user }),
+    });
+  });
+}
+
+export function completeNewPassword(
+  user: CognitoUser,
+  newPassword: string,
+): Promise<AuthState> {
+  return new Promise((resolve, reject) => {
+    user.completeNewPasswordChallenge(newPassword, {}, {
+      onSuccess: (session) =>
+        resolve({ status: 'signedIn', email: emailFromSession(session) }),
+      onFailure: (err: Error) => reject(err),
+      mfaSetup: () => {
+        user.associateSoftwareToken({
+          associateSecretCode: (secret: string) =>
+            resolve({ status: 'mfaSetup', user, secret }),
+          onFailure: (err: Error) => reject(err),
+        });
+      },
+      totpRequired: () => resolve({ status: 'mfaCode', user }),
+      mfaRequired: () => resolve({ status: 'mfaCode', user }),
     });
   });
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { AuthContext, type AuthContextValue } from './AuthContext';
 import {
+  completeNewPassword as cognitoCompleteNewPassword,
   confirmMfaCode,
   confirmMfaSetup,
   restoreSession,
@@ -22,6 +23,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signIn: useCallback(async (email: string, password: string) => {
       setState(await cognitoSignIn(email, password));
     }, []),
+    completeNewPassword: useCallback(
+      async (user: CognitoUser, newPassword: string) => {
+        setState(await cognitoCompleteNewPassword(user, newPassword));
+      },
+      [],
+    ),
     verifyMfaSetup: useCallback(async (user: CognitoUser, code: string) => {
       setState(await confirmMfaSetup(user, code));
     }, []),

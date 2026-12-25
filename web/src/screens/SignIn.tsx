@@ -2,9 +2,12 @@ import { useState, type FormEvent } from 'react';
 import { useAuth } from '../auth/AuthContext';
 
 export function SignIn() {
-  const { state, signIn, verifyMfaSetup, verifyMfaCode } = useAuth();
+  const { state, signIn, completeNewPassword, verifyMfaSetup, verifyMfaCode } =
+    useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -18,6 +21,24 @@ export function SignIn() {
     setError('');
     try {
       await signIn(email.trim(), password);
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onNewPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (state.status !== 'newPassword') return;
+    if (newPassword !== confirmPassword) {
+      setError('Passwords do not match');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await completeNewPassword(state.user, newPassword);
     } catch (err) {
       fail(err);
     } finally {
@@ -42,6 +63,47 @@ export function SignIn() {
       setBusy(false);
     }
   };
+
+  if (state.status === 'newPassword') {
+    return (
+      <div className="signin">
+        <form className="card" onSubmit={onNewPassword}>
+          <h1>Choose a password</h1>
+          <p className="muted">
+            This is a new account — set the password you'll use from now on.
+          </p>
+          <div className="field">
+            <label htmlFor="new-password">New password</label>
+            <input
+              id="new-password"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              required
+              minLength={8}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="confirm-password">Confirm password</label>
+            <input
+              id="confirm-password"
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+              minLength={8}
+            />
+          </div>
+          {error && <p className="error">{error}</p>}
+          <button className="btn" type="submit" disabled={busy}>
+            {busy ? 'Saving…' : 'Continue'}
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   if (state.status === 'mfaSetup') {
     return (
