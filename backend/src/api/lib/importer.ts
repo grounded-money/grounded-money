@@ -520,6 +520,20 @@ function monthsCovering(minDate: string, maxDate: string): string[] {
   return months;
 }
 
+// Only the fields matching/planning needs — full records are ~5x larger and
+// RCU is billed on bytes read, so projecting keeps big imports fast.
+const TXN_MATCH_FIELDS = [
+  'id',
+  'month',
+  'date',
+  'accountId',
+  'amount',
+  'source',
+  'pending',
+  'csvHashes',
+  'tags',
+];
+
 async function loadContext(minDate?: string | null, maxDate?: string | null) {
   // Query only the partitions we need — a full-table scan is too slow (and
   // too expensive in RCU) once the table holds real transaction history.
@@ -530,7 +544,9 @@ async function loadContext(minDate?: string | null, maxDate?: string | null) {
     queryAll('ITEM'),
     queryAll('TAG'),
     listCategories(),
-    Promise.all(months.map((m) => queryAll(`TXN#${m}`))),
+    Promise.all(
+      months.map((m) => queryAll(`TXN#${m}`, TXN_MATCH_FIELDS)),
+    ),
   ]);
   const items = itemRows.filter((r) => r.SK !== '#count');
   const institutionByItem = new Map(

@@ -53,7 +53,7 @@ export async function updateItem(
   );
 }
 
-export async function queryAll(pk: string) {
+export async function queryAll(pk: string, projection?: string[]) {
   const items: Record<string, unknown>[] = [];
   let lastKey: Record<string, unknown> | undefined;
   do {
@@ -63,6 +63,16 @@ export async function queryAll(pk: string) {
         KeyConditionExpression: 'PK = :pk',
         ExpressionAttributeValues: { ':pk': pk },
         ExclusiveStartKey: lastKey,
+        ...(projection?.length
+          ? {
+              ProjectionExpression: projection
+                .map((_, i) => `#p${i}`)
+                .join(', '),
+              ExpressionAttributeNames: Object.fromEntries(
+                projection.map((a, i) => [`#p${i}`, a]),
+              ),
+            }
+          : {}),
       }),
     );
     items.push(...((res.Items ?? []) as Record<string, unknown>[]));
