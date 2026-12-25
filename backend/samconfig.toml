@@ -12,3 +12,16 @@ confirm_changeset = true
 resolve_s3 = true
 fail_on_empty_changeset = false
 parameter_overrides = "Environment=dev AllowedOrigin=https://grounded-money.github.io"
+
+[prod.build.parameters]
+cache = true
+parallel = true
+
+[prod.deploy.parameters]
+stack_name = "grounded-money-prod"
+region = "us-east-2"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+resolve_s3 = true
+fail_on_empty_changeset = false
+parameter_overrides = "Environment=prod AllowedOrigin=https://grounded-money.github.io SsmPrefix=/budget/prod PlaidEnv=production"
