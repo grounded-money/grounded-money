@@ -71,10 +71,10 @@ CSV preview, matching, undo, export.
 
 ### 6. Budgets
 Limits, expected income, Manage budget, budget card, spending chart on Home, pace.
-- [ ] Set a $100 limit and add a $30 manual purchase: shows $70 left.
-- [ ] Add $80 more: shows $10 over.
-- [ ] Ignore the $80 from budgets: back to $70 left.
-- [ ] Change the limit: next month shows the new one, last month does not.
+- [x] Set a $100 limit and add a $30 manual purchase: shows $70 left.
+- [x] Add $80 more: shows $10 over.
+- [x] Ignore the $80 from budgets: back to $70 left.
+- [x] Change the limit: next month shows the new one, last month does not.
 
 ### Milestone: go live
 Deploy `prod`. Link real banks first (check the count: the limit is 10), then import the real export. Run alongside Rocket Money from here.

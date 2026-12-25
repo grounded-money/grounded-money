@@ -12,6 +12,18 @@ Parameters:
     Type: String
     Default: https://grounded-money.github.io
     Description: The single browser origin allowed to call the API
+  SsmPrefix:
+    Type: String
+    Default: /budget
+    Description: SSM path prefix for secrets and item tokens; isolate per environment
+  PlaidEnv:
+    Type: String
+    Default: sandbox
+    AllowedValues:
+    - sandbox
+    - development
+    - production
+    Description: Plaid environment the functions talk to
 Globals:
   Function:
     Runtime: nodejs22.x
@@ -29,7 +41,10 @@ Globals:
           Ref: UserPool
         COGNITO_CLIENT_ID:
           Ref: UserPoolClient
-        SSM_PREFIX: /budget
+        SSM_PREFIX:
+          Ref: SsmPrefix
+        PLAID_ENV:
+          Ref: PlaidEnv
 Resources:
   DataTable:
     Type: AWS::DynamoDB::Table
