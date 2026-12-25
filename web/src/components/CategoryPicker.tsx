@@ -47,7 +47,9 @@ export function CategoryPicker({
     () =>
       GROUP_ORDER.map((g) => ({
         group: g,
-        items: categories.filter((c) => c.group === g),
+        items: categories
+          .filter((c) => c.group === g)
+          .sort((a, b) => a.name.localeCompare(b.name)),
       })).filter((g) => g.items.length > 0),
     [categories],
   );

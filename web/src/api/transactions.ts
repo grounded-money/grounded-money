@@ -12,6 +12,7 @@ export interface TxnFilters {
   q?: string;
   accountId?: string;
   categoryId?: string;
+  group?: string;
   pending?: string;
   ignored?: string;
   review?: string;

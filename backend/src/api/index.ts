@@ -111,6 +111,7 @@ function txnQuery(event: APIGatewayProxyEventV2): TxnQuery {
     'q',
     'accountId',
     'categoryId',
+    'group',
     'pending',
     'ignored',
   ] as const) {

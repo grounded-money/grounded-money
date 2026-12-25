@@ -3,7 +3,11 @@ import { TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { plaid } from './plaid.js';
 import { ddb, TABLE_NAME } from './aws.js';
 import { deleteItem, getItem, putItem, queryAll, scanAll, updateItem } from './db.js';
-import { categoryIdForPfc, SEED_CATEGORIES } from './categories.js';
+import {
+  categoryIdForPfc,
+  listCategories,
+  SEED_CATEGORIES,
+} from './categories.js';
 import { getAccessToken } from './plaiddata.js';
 import {
   listEnabledRules,
@@ -386,6 +390,7 @@ export interface TxnQuery {
   q?: string;
   accountId?: string;
   categoryId?: string;
+  group?: string;
   pending?: string;
   ignored?: string;
   review?: string;
@@ -397,9 +402,27 @@ function toApi(rec: Record<string, unknown>) {
   return rest;
 }
 
-function matchesQuery(rec: Record<string, unknown>, q: TxnQuery) {
+function inCategory(
+  rec: Record<string, unknown>,
+  categoryId: string,
+): boolean {
+  if (rec.categoryId === categoryId) return true;
+  const splits = rec.splits as { categoryId?: string }[] | undefined;
+  return Array.isArray(splits) && splits.some((s) => s.categoryId === categoryId);
+}
+
+function matchesQuery(
+  rec: Record<string, unknown>,
+  q: TxnQuery,
+  groupIds?: Set<string> | null,
+) {
   if (q.accountId && rec.accountId !== q.accountId) return false;
-  if (q.categoryId && rec.categoryId !== q.categoryId) return false;
+  if (q.categoryId && !inCategory(rec, q.categoryId)) return false;
+  if (groupIds) {
+    const splits = rec.splits as { categoryId?: string }[] | undefined;
+    const ids = [rec.categoryId as string, ...(splits ?? []).map((s) => s.categoryId ?? '')];
+    if (!ids.some((id) => groupIds.has(id))) return false;
+  }
   if (q.pending === '1' && rec.pending !== true) return false;
   if (q.pending === '0' && rec.pending === true) return false;
   if (q.ignored === '1' && rec.ignore === 'none') return false;
@@ -439,8 +462,17 @@ export async function listTransactions(q: TxnQuery) {
       String(i.PK).startsWith(TXN_PK_PREFIX),
     ) as Record<string, unknown>[];
   }
+  let groupIds: Set<string> | null = null;
+  if (q.group) {
+    const cats = await listCategories();
+    groupIds = new Set(
+      (cats as unknown as { id: string; group: string }[])
+        .filter((c) => c.group === q.group)
+        .map((c) => c.id),
+    );
+  }
   const filtered = rows
-    .filter((r) => matchesQuery(r, q))
+    .filter((r) => matchesQuery(r, q, groupIds))
     .sort((a, b) => String(b.SK).localeCompare(String(a.SK)));
   const limit = q.limit ?? 200;
   return {

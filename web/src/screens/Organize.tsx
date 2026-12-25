@@ -103,8 +103,9 @@ function CategoriesTab() {
     load();
   }, [load]);
 
-  const custom = categories.filter((c) => c.custom);
-  const seeds = categories.filter((c) => !c.custom);
+  const byName = (a: Category, b: Category) => a.name.localeCompare(b.name);
+  const custom = categories.filter((c) => c.custom).sort(byName);
+  const seeds = categories.filter((c) => !c.custom).sort(byName);
 
   return (
     <div>

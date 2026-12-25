@@ -394,7 +394,9 @@ function FilterSheet({
           onChange={(e) => set('categoryId', e.target.value)}
         >
           <option value="">All categories</option>
-          {categories.map((c) => (
+          {[...categories]
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
             </option>

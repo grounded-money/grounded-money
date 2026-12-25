@@ -117,7 +117,7 @@ export async function getBudgets(month: string) {
   const catGroup = new Map(catList.map((c) => [c.id, c.group] as const));
 
   const txns = monthRows as unknown as TxnLike[];
-  const { spent, budgetSpent } = spendByCategory(txns, catGroup);
+  const { spent, budgetSpent } = spendByCategory(txns, catGroup, 'budget');
 
   // Actual income this month: income-group transactions are stored negative
   // (money in), so income = -sum.

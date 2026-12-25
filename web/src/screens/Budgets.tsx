@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { getBudgets, putBudgets, type BudgetsResponse } from '../api/budgets';
+import { getCategories, getTransactions } from '../api/transactions';
 import { Sheet } from '../components/Sheet';
 import { CategoryIcon } from '../components/CategoryIcon';
+import { TxnDetail } from '../components/TxnDetail';
+import { TxnRow } from '../components/TxnRow';
+import type { Category, Transaction } from '../types';
 import {
   formatMoney,
   monthLabel,
@@ -15,6 +19,9 @@ export function Budgets({ onBack }: { onBack?: () => void }) {
   const [data, setData] = useState<BudgetsResponse | null>(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
+  const [selected, setSelected] = useState<{
+    row: BudgetsResponse['categories'][number];
+  } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -175,7 +182,11 @@ export function Budgets({ onBack }: { onBack?: () => void }) {
 
           <div className="card" style={{ padding: '4px 16px' }}>
             {data.categories.map((c) => (
-              <BudgetRowItem key={c.key} row={c} />
+              <BudgetRowItem
+                key={c.key}
+                row={c}
+                onClick={() => setSelected({ row: c })}
+              />
             ))}
           </div>
         </>
@@ -191,14 +202,29 @@ export function Budgets({ onBack }: { onBack?: () => void }) {
           }}
         />
       )}
+      {selected && (
+        <CategoryTxns
+          month={month}
+          row={selected.row}
+          onClose={() => setSelected(null)}
+          onChanged={load}
+        />
+      )}
     </section>
   );
 }
 
-function BudgetRowItem({ row }: { row: BudgetsResponse['categories'][number] }) {
+function BudgetRowItem({
+  row,
+  onClick,
+}: {
+  row: BudgetsResponse['categories'][number];
+  onClick: () => void;
+}) {
   const over = row.left != null && row.left < 0;
   return (
-    <div
+    <button
+      onClick={onClick}
       style={{
         display: 'flex',
         alignItems: 'center',
@@ -206,6 +232,8 @@ function BudgetRowItem({ row }: { row: BudgetsResponse['categories'][number] }) 
         padding: '10px 0',
         borderBottom: '1px solid var(--line)',
         minHeight: 48,
+        width: '100%',
+        textAlign: 'left',
       }}
     >
       <CategoryIcon icon={row.icon} color={row.color} size={34} />
@@ -229,7 +257,89 @@ function BudgetRowItem({ row }: { row: BudgetsResponse['categories'][number] }) 
             : `${formatMoney(row.left, { cents: true })} left`}
         </span>
       )}
-    </div>
+    </button>
+  );
+}
+
+function CategoryTxns({
+  month,
+  row,
+  onClose,
+  onChanged,
+}: {
+  month: string;
+  row: BudgetsResponse['categories'][number];
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const [txns, setTxns] = useState<Transaction[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [detail, setDetail] = useState<Transaction | null>(null);
+  const [error, setError] = useState('');
+  const isGroup = row.group === 'bills';
+
+  const load = useCallback(async () => {
+    try {
+      const [t, c] = await Promise.all([
+        getTransactions({
+          month,
+          ...(isGroup ? { group: 'bills' } : { categoryId: row.categoryId! }),
+          limit: 500,
+        }),
+        getCategories(),
+      ]);
+      setTxns(t.transactions);
+      setCategories(c.categories);
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Can't load transactions");
+    }
+  }, [month, isGroup, row.categoryId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const catById = new Map(categories.map((c) => [c.id, c] as const));
+
+  return (
+    <Sheet title={row.name} onClose={onClose}>
+      {error && <p className="error">{error}</p>}
+      <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>
+        {monthLabel(month)} · {txns.length} transaction
+        {txns.length === 1 ? '' : 's'}
+        {row.limit != null &&
+          ` · ${formatMoney(row.budgetSpent, { cents: true })} of ${formatMoney(row.limit, { cents: true })}`}
+      </p>
+      {txns.length === 0 && !error && (
+        <p className="muted">No transactions in this category this month.</p>
+      )}
+      {txns.map((t) => (
+        <TxnRow
+          key={t.id}
+          txn={t}
+          category={catById.get(t.categoryId)}
+          onClick={() => setDetail(t)}
+        />
+      ))}
+      {detail && (
+        <TxnDetail
+          txn={detail}
+          categories={categories}
+          onClose={() => setDetail(null)}
+          onUpdated={(updated) => {
+            setDetail(updated);
+            setTxns((list) => list.map((x) => (x.id === updated.id ? updated : x)));
+            onChanged();
+          }}
+          onDeleted={() => {
+            setDetail(null);
+            setTxns((list) => list.filter((x) => x.id !== detail.id));
+            onChanged();
+          }}
+        />
+      )}
+    </Sheet>
   );
 }
 
@@ -426,7 +536,7 @@ function AmountRow({
           border: '1px solid var(--line)',
           borderRadius: 10,
           padding: '10px 12px',
-          fontSize: 15,
+          fontSize: 16,
           minHeight: 44,
         }}
       />
