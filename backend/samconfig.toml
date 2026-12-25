@@ -24,4 +24,4 @@ capabilities = "CAPABILITY_IAM"
 confirm_changeset = true
 resolve_s3 = true
 fail_on_empty_changeset = false
-parameter_overrides = "Environment=prod AllowedOrigin=https://grounded-money.github.io SsmPrefix=/budget/prod PlaidEnv=production TableRCU=10 TableWCU=20"
+parameter_overrides = "Environment=prod AllowedOrigin=https://grounded-money.github.io SsmPrefix=/budget/prod PlaidEnv=production TableRCU=20 TableWCU=20"

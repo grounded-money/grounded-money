@@ -727,7 +727,7 @@ function snapshotPrev(rec: Record<string, unknown>) {
 // through a token bucket capped below the table's WCU.
 const PLAN_CHUNK = 300; // actions per plan item == actions per step call
 const PREV_CHUNK = 100; // prev snapshots per compressed item
-const WCU_BUDGET = 15; // stay under the prod table's 20 WCU with headroom
+const WCU_BUDGET = 18; // stay under the prod table's 20 WCU with headroom
 
 let wcuTokens = WCU_BUDGET;
 let wcuLastRefill = Date.now();
