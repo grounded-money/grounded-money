@@ -64,10 +64,10 @@ Custom categories, rules, tags, splits, manual entries, review queue (only if ch
 
 ### 5. Import and export
 CSV preview, matching, undo, export.
-- [ ] Import the made-up fixture; preview counts match the file.
-- [ ] Import it again: nothing is added.
-- [ ] A row with `new|another` shows two tags.
-- [ ] Undo the batch; its rows disappear and edits elsewhere remain.
+- [x] Import the made-up fixture; preview counts match the file.
+- [x] Import it again: nothing is added.
+- [x] A row with `new|another` shows two tags.
+- [x] Undo the batch; its rows disappear and edits elsewhere remain.
 
 ### 6. Budgets
 Limits, expected income, Manage budget, budget card, spending chart on Home, pace.
