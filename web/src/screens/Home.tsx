@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Info, Plus, RefreshCw } from 'lucide-react';
 import { getAccounts, refreshBalances } from '../api/plaid';
+import { getBudgets, type BudgetsResponse } from '../api/budgets';
 import { getCategories, getTransactions } from '../api/transactions';
 import {
   PlaidLinkHost,
@@ -9,7 +10,7 @@ import {
 import { CategoryIcon } from '../components/CategoryIcon';
 import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
-import { formatMoney, timeAgo } from '../utils/format';
+import { formatMoney, timeAgo, currentMonthNY, todayNY } from '../utils/format';
 import type {
   Account,
   AccountsResponse,
@@ -83,9 +84,11 @@ function Logo({ item, size = 28 }: { item?: BankItem; size?: number }) {
 export function Home({
   onSeeAll,
   onReview,
+  onOpenBudgets,
 }: {
   onSeeAll?: () => void;
   onReview?: () => void;
+  onOpenBudgets?: () => void;
 }) {
   const [data, setData] = useState<AccountsResponse | null>(null);
   const [recent, setRecent] = useState<Transaction[]>([]);
@@ -99,18 +102,21 @@ export function Home({
   const [refreshing, setRefreshing] = useState(false);
   const [showCashInfo, setShowCashInfo] = useState(false);
   const [detail, setDetail] = useState<Transaction | null>(null);
+  const [budget, setBudget] = useState<BudgetsResponse | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [accounts, txns, cats] = await Promise.all([
+      const [accounts, txns, cats, bud] = await Promise.all([
         getAccounts(),
         getTransactions({ month: 'all', limit: 5 }),
         getCategories(),
+        getBudgets(currentMonthNY()).catch(() => null),
       ]);
       setData(accounts);
       setRecent(txns.transactions);
       setReviewCount(txns.reviewCount);
       setCategories(cats.categories);
+      setBudget(bud);
       setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : "Can't reach your data.");
@@ -445,6 +451,8 @@ export function Home({
         </div>
       </div>
 
+      {budget && <BudgetCard budget={budget} onOpen={onOpenBudgets} />}
+
       <div className="card" style={{ marginTop: 12 }}>
         <div
           style={{
@@ -510,5 +518,176 @@ export function Home({
         />
       )}
     </section>
+  );
+}
+
+function BudgetCard({
+  budget,
+  onOpen,
+}: {
+  budget: BudgetsResponse;
+  onOpen?: () => void;
+}) {
+  const t = budget.totals;
+  const over = t.left != null && t.left < 0;
+  const today = todayNY();
+  const mtd =
+    [...budget.days].reverse().find((d) => d.date <= today)?.cumulative ?? 0;
+  const diff = budget.prevSpentMTD - mtd;
+
+  return (
+    <button
+      className="card"
+      onClick={onOpen}
+      style={{
+        display: 'block',
+        width: '100%',
+        textAlign: 'left',
+        marginTop: 12,
+        padding: 16,
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'baseline',
+        }}
+      >
+        <span style={{ fontWeight: 600, fontSize: 15 }}>Budget</span>
+        {t.left != null && (
+          <span
+            style={{
+              fontSize: 20,
+              fontWeight: 700,
+              color: over ? 'var(--warn)' : 'var(--good)',
+            }}
+          >
+            {over
+              ? `${formatMoney(-t.left, { cents: true })} over`
+              : `${formatMoney(t.left, { cents: true })} left`}
+          </span>
+        )}
+      </div>
+      {t.limit > 0 ? (
+        <>
+          <div
+            style={{
+              height: 8,
+              borderRadius: 4,
+              background: 'var(--bg)',
+              margin: '10px 0 6px',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                height: '100%',
+                width: `${Math.min(100, (t.budgetSpent / t.limit) * 100)}%`,
+                background: over ? 'var(--warn)' : 'var(--accent)',
+                borderRadius: 4,
+              }}
+            />
+          </div>
+          <div
+            className="muted"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              fontSize: 12,
+              marginBottom: 8,
+            }}
+          >
+            <span>{formatMoney(t.budgetSpent, { cents: true })} spent</span>
+            <span>{formatMoney(t.limit, { cents: true })} budget</span>
+          </div>
+        </>
+      ) : (
+        <p className="muted" style={{ margin: '8px 0', fontSize: 13 }}>
+          No budget set yet — tap to add limits.
+        </p>
+      )}
+      <SpendChart budget={budget} />
+      <div
+        className="muted"
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          fontSize: 12,
+          marginTop: 4,
+        }}
+      >
+        <span>
+          {diff === 0
+            ? 'Same as last month so far'
+            : diff > 0
+              ? `${formatMoney(diff, { cents: true })} less than last month`
+              : `${formatMoney(-diff, { cents: true })} more than last month`}
+        </span>
+        {t.left != null && t.left > 0 && budget.daysLeft > 0 && (
+          <span>
+            ${Math.max(0, Math.round(t.left / 100 / budget.daysLeft))} a day
+          </span>
+        )}
+      </div>
+    </button>
+  );
+}
+
+function SpendChart({ budget }: { budget: BudgetsResponse }) {
+  const today = todayNY();
+  const days = budget.days.filter((d) => d.date <= today);
+  if (days.length < 2) return null;
+  const W = 320;
+  const H = 56;
+  const max = Math.max(
+    ...days.map((d) => d.cumulative),
+    budget.totals.limit || 0,
+    1,
+  );
+  const pts = days
+    .map((d, i) => {
+      const x = (i / (days.length - 1)) * W;
+      const y = H - (d.cumulative / max) * (H - 4) - 2;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+  const budgetY =
+    budget.totals.limit > 0
+      ? H - (budget.totals.limit / max) * (H - 4) - 2
+      : null;
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      preserveAspectRatio="none"
+      style={{ width: '100%', height: H, display: 'block' }}
+      aria-hidden
+    >
+      {budgetY != null && (
+        <line
+          x1="0"
+          x2={W}
+          y1={budgetY}
+          y2={budgetY}
+          stroke="var(--muted)"
+          strokeWidth="1"
+          strokeDasharray="4 4"
+          opacity="0.6"
+        />
+      )}
+      <polyline
+        points={pts}
+        fill="none"
+        stroke="var(--accent)"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      {(() => {
+        const last = days[days.length - 1];
+        const x = W;
+        const y = H - (last.cumulative / max) * (H - 4) - 2;
+        return <circle cx={x} cy={y} r="3" fill="var(--accent)" />;
+      })()}
+    </svg>
   );
 }

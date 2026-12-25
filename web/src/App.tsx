@@ -9,6 +9,7 @@ import {
   Bills,
   More,
   Spending,
+  type MoreView,
 } from './screens/Placeholders';
 import { TabBar, type Tab } from './components/TabBar';
 import { UpdateBanner } from './components/UpdateBanner';
@@ -25,6 +26,7 @@ function todayLabel() {
 interface ScreenProps {
   onSeeAll?: () => void;
   onReview?: () => void;
+  onOpenBudgets?: () => void;
   reviewOnly?: boolean;
   onExitReview?: () => void;
 }
@@ -34,13 +36,14 @@ const screens: Record<Tab, (p: ScreenProps) => JSX.Element> = {
   bills: Bills,
   spending: Spending,
   activity: Activity,
-  more: More,
+  more: () => <></>, // replaced below; needs view props
 };
 
 function Shell() {
   const { state } = useAuth();
   const [tab, setTab] = useState<Tab>('home');
   const [activityReview, setActivityReview] = useState(false);
+  const [moreView, setMoreView] = useState<MoreView>('menu');
 
   if (state.status === 'loading') {
     return (
@@ -61,6 +64,10 @@ function Shell() {
   const onReview = () => {
     setActivityReview(true);
     setTab('activity');
+  };
+  const onOpenBudgets = () => {
+    setMoreView('budgets');
+    setTab('more');
   };
   return (
     <div className="app">
@@ -83,12 +90,17 @@ function Shell() {
           </button>
         </header>
         <main className={`main${tab === 'activity' ? ' main-activity' : ''}`}>
-          <Screen
-            onSeeAll={onSeeAll}
-            onReview={onReview}
-            reviewOnly={activityReview}
-            onExitReview={() => setActivityReview(false)}
-          />
+          {tab === 'more' ? (
+            <More view={moreView} onViewChange={setMoreView} />
+          ) : (
+            <Screen
+              onSeeAll={onSeeAll}
+              onReview={onReview}
+              onOpenBudgets={onOpenBudgets}
+              reviewOnly={activityReview}
+              onExitReview={() => setActivityReview(false)}
+            />
+          )}
         </main>
       </div>
       <TabBar active={tab} onChange={setTab} />

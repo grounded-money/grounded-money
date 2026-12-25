@@ -45,6 +45,7 @@ import {
   previewImport,
   undoImport,
 } from './lib/importer.js';
+import { BudgetError, getBudgets, putBudgets } from './lib/budgets.js';
 import { scanAll } from './lib/db.js';
 
 type Auth = { sub: string; email?: string };
@@ -553,6 +554,31 @@ const authedRoutes: Route[] = [
     method: 'GET',
     pattern: compile('/export'),
     handler: async () => ok(await exportCsv()),
+  },
+
+  {
+    method: 'GET',
+    pattern: compile('/budgets/{month}'),
+    handler: async (_e, _a, _b, params) => {
+      try {
+        return ok(await getBudgets(params.month));
+      } catch (e) {
+        if (e instanceof BudgetError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'PUT',
+    pattern: compile('/budgets/{month}'),
+    handler: async (_e, _a, body, params) => {
+      try {
+        return ok(await putBudgets(params.month, body));
+      } catch (e) {
+        if (e instanceof BudgetError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
   },
 ];
 

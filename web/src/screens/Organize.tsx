@@ -4,7 +4,6 @@ import {
   Pencil,
   Plus,
   Trash2,
-  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -24,6 +23,7 @@ import {
 import { getCategories } from '../api/transactions';
 import { CategoryIcon, CATEGORY_ICONS, ICON_CHOICES } from '../components/CategoryIcon';
 import { CategoryPicker } from '../components/CategoryPicker';
+import { Sheet } from '../components/Sheet';
 import type { Category, Rule, RuleActions, TagRecord } from '../types';
 
 type Tab = 'categories' | 'tags' | 'rules';
@@ -223,35 +223,6 @@ function CategoryRow({
         </button>
       )}
       {seed && !category.hidden && null}
-    </div>
-  );
-}
-
-function Sheet({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="sheet-backdrop" onClick={onClose} role="presentation">
-      <div
-        className="sheet"
-        role="dialog"
-        aria-label={title}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="sheet-head" style={{ background: 'var(--surface)' }}>
-          <div style={{ fontSize: 18, fontWeight: 600, flex: 1 }}>{title}</div>
-          <button className="icon-btn" aria-label="Close" onClick={onClose}>
-            <X size={22} />
-          </button>
-        </div>
-        <div className="sheet-body">{children}</div>
-      </div>
     </div>
   );
 }

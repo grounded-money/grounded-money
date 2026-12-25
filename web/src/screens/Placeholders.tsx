@@ -1,9 +1,9 @@
-import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { LinkedAccounts } from './LinkedAccounts';
 import { Organize } from './Organize';
 import { ImportExport } from './ImportExport';
+import { Budgets } from './Budgets';
 
 function Placeholder({ title }: { title: string }) {
   return (
@@ -24,19 +24,24 @@ export function Spending() {
   return <Placeholder title="Spending" />;
 }
 
+export type MoreView = 'menu' | 'linked' | 'organize' | 'import' | 'budgets';
+
 const menuItems = [
-  'Budgets',
   'Net worth',
   'Goals and funds',
   'Watch lists',
   'Alerts',
 ];
 
-export function More() {
+export function More({
+  view,
+  onViewChange,
+}: {
+  view: MoreView;
+  onViewChange: (v: MoreView) => void;
+}) {
   const { signOut, state } = useAuth();
-  const [view, setView] = useState<'menu' | 'linked' | 'organize' | 'import'>(
-    'menu',
-  );
+  const setView = onViewChange;
 
   if (view === 'linked') {
     return <LinkedAccounts onBack={() => setView('menu')} />;
@@ -46,6 +51,9 @@ export function More() {
   }
   if (view === 'import') {
     return <ImportExport onBack={() => setView('menu')} />;
+  }
+  if (view === 'budgets') {
+    return <Budgets onBack={() => setView('menu')} />;
   }
 
   return (
@@ -59,6 +67,10 @@ export function More() {
         )}
       </header>
       <nav className="more-menu card" aria-label="Settings">
+        <button className="more-menu-item" onClick={() => setView('budgets')}>
+          <span>Budgets</span>
+          <ChevronRight size={20} aria-hidden />
+        </button>
         <button className="more-menu-item" onClick={() => setView('linked')}>
           <span>Linked accounts</span>
           <ChevronRight size={20} aria-hidden />
