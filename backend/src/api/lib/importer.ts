@@ -711,15 +711,15 @@ interface StoredAction {
 }
 
 function serializeAction(a: PlanAction): StoredAction {
-  return {
-    type: a.type,
-    row: a.row,
-    rows: a.rows,
-    txnId: a.txn?.id,
-    accountId: a.accountId,
-    categoryId: a.categoryId,
-    splitParts: a.splitParts,
-  };
+  // DynamoDB rejects undefined attributes — only set fields that exist.
+  const out: StoredAction = { type: a.type };
+  if (a.row) out.row = a.row;
+  if (a.rows) out.rows = a.rows;
+  if (a.txn?.id) out.txnId = a.txn.id;
+  if (a.accountId) out.accountId = a.accountId;
+  if (a.categoryId) out.categoryId = a.categoryId;
+  if (a.splitParts) out.splitParts = a.splitParts;
+  return out;
 }
 
 async function writeTxnRecord(rec: Record<string, unknown>) {
