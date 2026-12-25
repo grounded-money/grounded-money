@@ -159,3 +159,6 @@ vite.config.ts.timestamp-*
 
 # Downloaded exports
 *-transactions.csv
+
+# SAM build output
+backend/.aws-sam/
