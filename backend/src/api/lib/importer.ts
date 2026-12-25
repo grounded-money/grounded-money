@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { deflateSync, inflateSync } from 'node:zlib';
 import { parse } from 'csv-parse/sync';
 import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { ddb, TABLE_NAME } from './aws.js';
@@ -603,7 +604,7 @@ const TAG_PK = 'TAG';
 async function ensureAccount(a: AccountCtx) {
   const existing = await getItem('ACCT', a.id);
   if (existing) return;
-  await putItem({
+  await pacedPut({
     PK: 'ACCT',
     SK: a.id,
     itemId: null,
@@ -628,7 +629,7 @@ async function ensureAccount(a: AccountCtx) {
 
 async function ensureCategory(name: string, id: string) {
   const slug = id;
-  await putItem({
+  await pacedPut({
     PK: 'CAT',
     SK: slug,
     id: slug,
@@ -644,7 +645,7 @@ async function ensureCategory(name: string, id: string) {
 
 async function ensureTag(name: string) {
   const id = `t-${norm(name).replace(/[^a-z0-9]+/g, '-') || 'tag'}-${randomBytes(2).toString('hex')}`;
-  await putItem({
+  await pacedPut({
     PK: TAG_PK,
     SK: id,
     id,
@@ -689,15 +690,47 @@ function snapshotPrev(rec: Record<string, unknown>) {
 // throughput (and the Lambda timeout): startImport parses + plans + persists
 // the action list; stepImport applies one chunk per call, paced under the
 // write-capacity limit, resumable via the batch cursor.
-const PLAN_CHUNK = 200; // actions per plan item == actions per step call
-const WRITE_INTERVAL_MS = 150; // ~6-7 writes/sec, safely under 20 WCU
+//
+// DynamoDB bills writes by item size (1 WCU = one <=1KB write/sec), so plan
+// and prev-snapshot payloads are deflate-compressed and every write goes
+// through a token bucket capped below the table's WCU.
+const PLAN_CHUNK = 300; // actions per plan item == actions per step call
+const PREV_CHUNK = 100; // prev snapshots per compressed item
+const WCU_BUDGET = 15; // stay under the prod table's 20 WCU with headroom
 
-let lastWriteAt = 0;
+let wcuTokens = WCU_BUDGET;
+let wcuLastRefill = Date.now();
+
+async function consumeWcu(cost: number) {
+  for (;;) {
+    const now = Date.now();
+    wcuTokens = Math.min(
+      WCU_BUDGET,
+      wcuTokens + ((now - wcuLastRefill) / 1000) * WCU_BUDGET,
+    );
+    wcuLastRefill = now;
+    if (wcuTokens >= cost) {
+      wcuTokens -= cost;
+      return;
+    }
+    await new Promise((r) =>
+      setTimeout(r, Math.ceil(((cost - wcuTokens) / WCU_BUDGET) * 1000)),
+    );
+  }
+}
+
 async function pacedPut(item: Record<string, unknown>) {
-  const wait = WRITE_INTERVAL_MS - (Date.now() - lastWriteAt);
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-  lastWriteAt = Date.now();
+  const size = Buffer.byteLength(JSON.stringify(item));
+  await consumeWcu(Math.max(1, Math.ceil(size / 1024)));
   await putItem(item);
+}
+
+function packJson(value: unknown) {
+  return deflateSync(JSON.stringify(value)).toString('base64');
+}
+
+function unpackJson<T>(packed: string): T {
+  return JSON.parse(inflateSync(Buffer.from(packed, 'base64')).toString()) as T;
 }
 
 interface StoredAction {
@@ -855,11 +888,11 @@ export async function startImport(csv: string, filename?: string) {
   for (const t of plan.newTags) await ensureTag(t);
 
   for (let i = 0; i < plan.actions.length; i += PLAN_CHUNK) {
-    await putItem({
+    await pacedPut({
       PK: 'IMPORT',
       SK: `${batchId}#plan#${Math.floor(i / PLAN_CHUNK)}`,
       batchId,
-      actions: plan.actions.slice(i, i + PLAN_CHUNK).map(serializeAction),
+      z: packJson(plan.actions.slice(i, i + PLAN_CHUNK).map(serializeAction)),
     });
   }
 
@@ -885,7 +918,7 @@ export async function startImport(csv: string, filename?: string) {
       unparsed: plan.unparsed.length,
     },
   };
-  await putItem(batch);
+  await pacedPut(batch);
   return { batchId, total: plan.actions.length, preview: previewOf(plan) };
 }
 
@@ -897,7 +930,7 @@ export async function stepImport(batchId: string) {
   const cursor = (batch.cursor as number) ?? 0;
   if (batch.status === 'done' || cursor >= total) {
     if (batch.status !== 'done') {
-      await putItem({ ...batch, status: 'done', finishedAt: now() });
+      await pacedPut({ ...batch, status: 'done', finishedAt: now() });
     }
     return {
       done: true,
@@ -913,7 +946,9 @@ export async function stepImport(batchId: string) {
 
   const chunkIdx = Math.floor(cursor / PLAN_CHUNK);
   const planItem = await getItem('IMPORT', `${batchId}#plan#${chunkIdx}`);
-  const actions = (planItem?.actions as StoredAction[] | undefined) ?? [];
+  const actions = planItem?.z
+    ? unpackJson<StoredAction[]>(planItem.z as string)
+    : [];
   const prevs: { id: string; prev: Record<string, unknown> }[] = [];
   const createdHere: string[] = [];
   const matchedHere: string[] = [];
@@ -947,16 +982,16 @@ export async function stepImport(batchId: string) {
   const done = newCursor >= total;
   const prevCalls = (batch.prevCalls as number) ?? 0;
   const idCalls = (batch.idCalls as number) ?? 0;
-  if (prevs.length > 0) {
-    await putItem({
+  for (let i = 0; i < prevs.length; i += PREV_CHUNK) {
+    await pacedPut({
       PK: 'IMPORT',
-      SK: `${batchId}#prev#${prevCalls}`,
+      SK: `${batchId}#prev#${prevCalls + Math.floor(i / PREV_CHUNK)}`,
       batchId,
-      prevs,
+      z: packJson(prevs.slice(i, i + PREV_CHUNK)),
     });
   }
   if (createdHere.length > 0 || matchedHere.length > 0) {
-    await putItem({
+    await pacedPut({
       PK: 'IMPORT',
       SK: `${batchId}#ids#${idCalls}`,
       batchId,
@@ -972,12 +1007,12 @@ export async function stepImport(batchId: string) {
     created: ((batch.created as number) ?? 0) + created,
     matched: ((batch.matched as number) ?? 0) + matched,
     splitGroups: ((batch.splitGroups as number) ?? 0) + splitGroups,
-    prevCalls: prevCalls + (prevs.length > 0 ? 1 : 0),
+    prevCalls: prevCalls + Math.ceil(prevs.length / PREV_CHUNK),
     idCalls: idCalls + (createdHere.length > 0 || matchedHere.length > 0 ? 1 : 0),
   };
   if (done) updated.finishedAt = now();
   else delete updated.finishedAt;
-  await putItem(updated);
+  await pacedPut(updated);
 
   return {
     done,
@@ -1039,7 +1074,14 @@ export async function undoImport(batchId: string) {
     (r) => r.batchId === batchId && String(r.SK).includes('#prev#'),
   );
   for (const chunk of prevItems) {
-    for (const entry of (chunk.prevs as { id: string; prev: Record<string, unknown> }[]) ?? []) {
+    const entries = chunk.z
+      ? unpackJson<{ id: string; prev: Record<string, unknown> }[]>(
+          chunk.z as string,
+        )
+      : ((chunk.prevs as
+          | { id: string; prev: Record<string, unknown> }[]
+          | undefined) ?? []);
+    for (const entry of entries) {
       const ptr = await getItem(`TID#${entry.id}`, '-');
       if (!ptr) continue;
       const key = {
