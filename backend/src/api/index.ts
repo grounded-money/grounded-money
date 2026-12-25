@@ -6,6 +6,7 @@ import {
   exchangePublicToken,
   listAccounts,
   listItems,
+  renameAccount,
   unlinkItem,
 } from './lib/plaiddata.js';
 import { updateItem } from './lib/db.js';
@@ -153,6 +154,25 @@ const authedRoutes: Route[] = [
     method: 'GET',
     pattern: compile('/accounts'),
     handler: async () => ok(await listAccounts()),
+  },
+
+  {
+    method: 'PATCH',
+    pattern: compile('/accounts/{id}'),
+    handler: async (_e, _a, body, params) => {
+      const nickname = body.nickname;
+      if (typeof nickname !== 'string') {
+        return errors(400, ['nickname is required']);
+      }
+      try {
+        return ok(await renameAccount(params.id, nickname));
+      } catch (e) {
+        return errors(
+          e instanceof Error && e.message === 'Account not found' ? 404 : 500,
+          [e instanceof Error ? e.message : 'Rename failed'],
+        );
+      }
+    },
   },
 
   {

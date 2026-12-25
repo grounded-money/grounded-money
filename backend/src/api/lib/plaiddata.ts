@@ -159,6 +159,7 @@ function mapAccount(a: Plaid.AccountBase, itemId: string) {
     manual: false,
     inNetWorth: true,
     nickname: a.official_name ?? a.name,
+    nicknameCustom: false,
     updatedAt: now(),
   };
 }
@@ -210,7 +211,14 @@ export async function refreshItemBalances(itemId: string) {
   const api = await plaid();
   const res = await api.accounts.get({ access_token: accessToken });
   for (const a of res.accounts) {
-    await putItem(mapAccount(a, itemId));
+    const mapped = mapAccount(a, itemId);
+    // Keep a user-set nickname across syncs.
+    const existing = await getItem('ACCT', a.account_id);
+    if (existing?.nicknameCustom === true && existing.nickname) {
+      mapped.nickname = existing.nickname;
+      mapped.nicknameCustom = true;
+    }
+    await putItem(mapped);
   }
   await updateItem(ITEM_PK, itemId, { lastSync: now() });
 }
@@ -251,6 +259,26 @@ export async function listAccounts() {
     getConnectionCount(),
   ]);
   return { accounts, items, connectionsUsed };
+}
+
+export async function renameAccount(accountId: string, nickname: string) {
+  const existing = await getItem('ACCT', accountId);
+  if (!existing) throw new Error('Account not found');
+  const trimmed = nickname.trim();
+  if (trimmed) {
+    await updateItem('ACCT', accountId, {
+      nickname: trimmed,
+      nicknameCustom: true,
+    });
+    return { nickname: trimmed };
+  }
+  const fallback =
+    (existing.officialName as string) ?? (existing.name as string) ?? '';
+  await updateItem('ACCT', accountId, {
+    nickname: fallback,
+    nicknameCustom: false,
+  });
+  return { nickname: fallback };
 }
 
 export async function listItems() {

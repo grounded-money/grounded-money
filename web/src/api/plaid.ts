@@ -39,6 +39,13 @@ export function reconnectItem(itemId: string) {
   });
 }
 
+export function renameAccount(id: string, nickname: string) {
+  return api<{ nickname: string }>(`/accounts/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: { nickname },
+  });
+}
+
 export function unlinkItem(itemId: string) {
   return api<{ ok: boolean }>('/plaid/unlink', {
     method: 'POST',

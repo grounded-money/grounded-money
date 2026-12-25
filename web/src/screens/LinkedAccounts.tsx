@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Plus, Unplug } from 'lucide-react';
-import { getItems, unlinkItem as apiUnlink } from '../api/plaid';
+import { ArrowLeft, Pencil, Plus, Unplug } from 'lucide-react';
+import {
+  getItems,
+  renameAccount as apiRenameAccount,
+  unlinkItem as apiUnlink,
+} from '../api/plaid';
+import { Sheet } from '../components/Sheet';
 import {
   PlaidLinkHost,
   usePlaidLinkFlow,
@@ -14,6 +19,7 @@ export function LinkedAccounts({ onBack }: { onBack: () => void }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [confirmUnlink, setConfirmUnlink] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<Account | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -130,6 +136,13 @@ export function LinkedAccounts({ onBack }: { onBack: () => void }) {
                 <span style={{ fontWeight: 500 }}>
                   {formatMoney(a.current)}
                 </span>
+                <button
+                  className="icon-btn"
+                  aria-label={`Rename ${a.nickname}`}
+                  onClick={() => setRenaming(a)}
+                >
+                  <Pencil size={16} />
+                </button>
               </div>
             ))}
 
@@ -176,6 +189,70 @@ export function LinkedAccounts({ onBack }: { onBack: () => void }) {
           </div>
         );
       })}
+
+      {renaming && (
+        <RenameAccount
+          account={renaming}
+          onClose={() => setRenaming(null)}
+          onSaved={(nickname) => {
+            setAccounts((list) =>
+              list.map((a) => (a.SK === renaming.SK ? { ...a, nickname } : a)),
+            );
+            setRenaming(null);
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+function RenameAccount({
+  account,
+  onClose,
+  onSaved,
+}: {
+  account: Account;
+  onClose: () => void;
+  onSaved: (nickname: string) => void;
+}) {
+  const [value, setValue] = useState(account.nickname);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const save = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      const res = await apiRenameAccount(account.SK, value);
+      onSaved(res.nickname);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not rename');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Sheet title="Rename account" onClose={onClose}>
+      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+        ···{account.mask ?? '----'} · {account.type}
+      </p>
+      <div className="field">
+        <label htmlFor="acct-name">Display name</label>
+        <input
+          id="acct-name"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          maxLength={60}
+          autoFocus
+        />
+      </div>
+      <p className="muted" style={{ fontSize: 12 }}>
+        Clear the field to restore the bank's name.
+      </p>
+      {error && <p className="error">{error}</p>}
+      <button className="btn" onClick={save} disabled={saving}>
+        {saving ? 'Saving…' : 'Save'}
+      </button>
+    </Sheet>
   );
 }
