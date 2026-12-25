@@ -417,7 +417,7 @@ export function TxnDetail({
             )}
           </div>
 
-          {txn.source === 'manual' && (
+          {(txn.source === 'manual' || txn.source === 'import') && (
             <div style={{ marginTop: 16 }}>
               {confirmDelete ? (
                 <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
@@ -449,7 +449,9 @@ export function TxnDetail({
                   style={{ color: 'var(--warn)' }}
                   onClick={() => setConfirmDelete(true)}
                 >
-                  Delete manual transaction
+                  {txn.source === 'import'
+                    ? 'Delete imported transaction'
+                    : 'Delete manual transaction'}
                 </button>
               )}
             </div>

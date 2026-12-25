@@ -121,6 +121,7 @@ Resources:
     Properties:
       CodeUri: ApiFunction
       Handler: index.handler
+      Timeout: 300
       FunctionUrlConfig:
         AuthType: NONE
         Cors:

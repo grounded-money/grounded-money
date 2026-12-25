@@ -58,7 +58,7 @@ export interface Transaction {
   taxDeductible?: boolean;
   reviewed?: boolean;
   pending?: boolean;
-  source?: 'plaid' | 'manual';
+  source?: 'plaid' | 'manual' | 'import';
   splits?: SplitPart[];
 }
 

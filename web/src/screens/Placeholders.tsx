@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { LinkedAccounts } from './LinkedAccounts';
 import { Organize } from './Organize';
+import { ImportExport } from './ImportExport';
 
 function Placeholder({ title }: { title: string }) {
   return (
@@ -29,18 +30,22 @@ const menuItems = [
   'Goals and funds',
   'Watch lists',
   'Alerts',
-  'Import and export',
 ];
 
 export function More() {
   const { signOut, state } = useAuth();
-  const [view, setView] = useState<'menu' | 'linked' | 'organize'>('menu');
+  const [view, setView] = useState<'menu' | 'linked' | 'organize' | 'import'>(
+    'menu',
+  );
 
   if (view === 'linked') {
     return <LinkedAccounts onBack={() => setView('menu')} />;
   }
   if (view === 'organize') {
     return <Organize onBack={() => setView('menu')} />;
+  }
+  if (view === 'import') {
+    return <ImportExport onBack={() => setView('menu')} />;
   }
 
   return (
@@ -60,6 +65,10 @@ export function More() {
         </button>
         <button className="more-menu-item" onClick={() => setView('organize')}>
           <span>Categories, tags and rules</span>
+          <ChevronRight size={20} aria-hidden />
+        </button>
+        <button className="more-menu-item" onClick={() => setView('import')}>
+          <span>Import and export</span>
           <ChevronRight size={20} aria-hidden />
         </button>
         {menuItems.map((label) => (

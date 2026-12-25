@@ -37,6 +37,14 @@ import {
   updateRule,
 } from './lib/rules.js';
 import { createTag, deleteTag, listTags, TagError } from './lib/tags.js';
+import {
+  commitImport,
+  exportCsv,
+  ImportError,
+  listImports,
+  previewImport,
+  undoImport,
+} from './lib/importer.js';
 import { scanAll } from './lib/db.js';
 
 type Auth = { sub: string; email?: string };
@@ -485,6 +493,66 @@ const authedRoutes: Route[] = [
         throw e;
       }
     },
+  },
+
+  {
+    method: 'POST',
+    pattern: compile('/import/preview'),
+    handler: async (_e, _a, body) => {
+      const csv = String(body.csv ?? '');
+      if (!csv.trim()) return errors(400, ['csv is required']);
+      try {
+        return ok(await previewImport(csv));
+      } catch (e) {
+        if (e instanceof ImportError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'POST',
+    pattern: compile('/import/commit'),
+    handler: async (_e, _a, body) => {
+      const csv = String(body.csv ?? '');
+      if (!csv.trim()) return errors(400, ['csv is required']);
+      try {
+        return ok(
+          await commitImport(
+            csv,
+            typeof body.filename === 'string' ? body.filename : undefined,
+          ),
+        );
+      } catch (e) {
+        if (e instanceof ImportError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'GET',
+    pattern: compile('/imports'),
+    handler: async () => ok({ imports: await listImports() }),
+  },
+  {
+    method: 'DELETE',
+    pattern: compile('/import/{id}'),
+    handler: async (_e, _a, _b, params) => {
+      try {
+        return ok(await undoImport(params.id));
+      } catch (e) {
+        if (e instanceof ImportError) {
+          return errors(e.message === 'Import batch not found' ? 404 : 400, [
+            e.message,
+          ]);
+        }
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'GET',
+    pattern: compile('/export'),
+    handler: async () => ok(await exportCsv()),
   },
 ];
 

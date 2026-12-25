@@ -129,6 +129,7 @@ export function mapPlaidTransaction(
       userEdited.add(f);
     }
     if (preserve.splits !== undefined) rec.splits = preserve.splits;
+    if (preserve.csvHashes !== undefined) rec.csvHashes = preserve.csvHashes;
   }
   rec.userEdited = [...userEdited];
   if (preserve?.createdAt) rec.createdAt = preserve.createdAt;
@@ -566,8 +567,8 @@ export async function createManualTransaction(body: Record<string, unknown>) {
 export async function deleteTransaction(id: string) {
   const rec = await getTxnById(id);
   if (!rec) throw new TxnError('Transaction not found');
-  if (rec.source !== 'manual') {
-    throw new TxnError('Only manual transactions can be deleted');
+  if (rec.source !== 'manual' && rec.source !== 'import') {
+    throw new TxnError('Only manual and imported transactions can be deleted');
   }
   await deleteTxnRecord(rec.month as string, rec.date as string, id);
   return { ok: true };

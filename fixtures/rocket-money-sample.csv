@@ -1,0 +1,10 @@
+Date,Original Date,Account Type,Account Name,Account Number,Institution Name,Name,Custom Name,Amount,Description,Category,Note,Ignored From,Tax Deductible,Transaction Tags
+2025-11-03,2025-11-03,Cash,Everyday Checking ...1234,1234,First Test Bank,Grocery Store,,82.45,POS PURCHASE GROCERY STORE,Groceries,weekly run,,No,new|another
+2025-11-05,2025-11-05,Cash,Everyday Checking ...1234,1234,First Test Bank,Coffee Shop,,4.50,COFFEE SHOP PURCHASE,Dining and Drinks,,,No,
+2025-11-10,2025-11-10,Cash,Everyday Checking ...1234,1234,First Test Bank,Streaming Part A,,8.00,STREAMING SERVICE MONTHLY,Entertainment,first half,,No,
+2025-11-10,2025-11-10,Cash,Everyday Checking ...1234,1234,First Test Bank,Streaming Part B,,7.00,STREAMING SERVICE MONTHLY,Entertainment,second half,,No,
+2025-11-12,2025-11-12,Cash,Everyday Checking ...1234,1234,First Test Bank,Utilities Co,,120.00,UTILITIES PAYMENT,Bills and Utilities,,,No,
+2025-11-20,2025-11-20,Cash,Everyday Checking ...1234,1234,First Test Bank,Pharmacy,,30.00,PHARMACY PURCHASE,Health and Wellness,,,No,
+2025-11-21,2025-11-21,Cash,Everyday Checking ...1234,1234,First Test Bank,Bookstore,,25.00,BOOKSTORE PURCHASE,Shopping,,,No,
+2025-11-22,2025-11-22,Cash,Everyday Checking ...1234,1234,First Test Bank,Hardware Store,,45.00,HARDWARE STORE PURCHASE,Home and Garden,,,No,
+11/24/2025,2025-11-24,Cash,Everyday Checking ...1234,1234,First Test Bank,Bad Row,,10.00,BAD DATE ROW,Shopping,,,No,
