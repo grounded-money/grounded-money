@@ -754,10 +754,14 @@ let wcuTokens = WCU_BUDGET;
 let wcuLastRefill = Date.now();
 
 async function consumeWcu(cost: number) {
+  // Bucket capacity must fit the largest single item — a compressed plan
+  // chunk can cost more WCU than the sustained budget, and capping below
+  // its cost would wait forever.
+  const cap = Math.max(WCU_BUDGET, cost);
   for (;;) {
     const now = Date.now();
     wcuTokens = Math.min(
-      WCU_BUDGET,
+      cap,
       wcuTokens + ((now - wcuLastRefill) / 1000) * WCU_BUDGET,
     );
     wcuLastRefill = now;
@@ -924,13 +928,18 @@ async function applyNewAction(a: StoredAction, batchId: string) {
 }
 
 export async function startImport(csv: string, filename?: string) {
+  const t0 = Date.now();
+  const lap = (label: string) =>
+    console.log(`startImport ${label}: ${Date.now() - t0}ms`);
   const parsed = parseCsv(csv);
   if (parsed.rows.length === 0 && parsed.unparsed.length === 0) {
     throw new ImportError('No rows found in file');
   }
   const dates = parsed.rows.map((r) => r.date).sort();
   const ctx = await loadContext(dates[0], dates[dates.length - 1]);
+  lap(`context rows=${parsed.rows.length}`);
   const plan = buildPlan(parsed, ctx);
+  lap(`plan actions=${plan.actions.length}`);
   const batchId = `imp-${Date.now().toString(36)}-${randomBytes(2).toString('hex')}`;
 
   for (const a of plan.accounts) await ensureAccount(a);
@@ -939,6 +948,7 @@ export async function startImport(csv: string, filename?: string) {
     await ensureCategory(name, id);
   }
   for (const t of plan.newTags) await ensureTag(t);
+  lap('ensured accounts/categories/tags');
 
   for (let i = 0; i < plan.actions.length; i += PLAN_CHUNK) {
     await pacedPut({
@@ -948,6 +958,7 @@ export async function startImport(csv: string, filename?: string) {
       z: packJson(plan.actions.slice(i, i + PLAN_CHUNK).map(serializeAction)),
     });
   }
+  lap('plan chunks written');
 
   const batch = {
     PK: 'IMPORT',
@@ -972,6 +983,7 @@ export async function startImport(csv: string, filename?: string) {
     },
   };
   await pacedPut(batch);
+  lap('batch record written');
   return { batchId, total: plan.actions.length, preview: previewOf(plan) };
 }
 
@@ -1066,6 +1078,9 @@ export async function stepImport(batchId: string) {
   if (done) updated.finishedAt = now();
   else delete updated.finishedAt;
   await pacedPut(updated);
+  console.log(
+    `stepImport ${batchId}: ${newCursor}/${total} (created=${created} matched=${matched} split=${splitGroups} skipped=${skipped})`,
+  );
 
   return {
     done,
