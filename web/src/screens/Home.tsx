@@ -10,7 +10,7 @@ import {
 import { CategoryIcon } from '../components/CategoryIcon';
 import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
-import { formatMoney, timeAgo, currentMonthNY, todayNY } from '../utils/format';
+import { formatMoney, timeAgo, currentMonthNY, shiftMonth, todayNY } from '../utils/format';
 import type {
   Account,
   AccountsResponse,
@@ -106,15 +106,23 @@ export function Home({
 
   const load = useCallback(async () => {
     try {
-      const [accounts, txns, cats, bud] = await Promise.all([
+      // Recent activity only needs the current + previous month — fetching
+      // 'all' would read every transaction partition on each home load.
+      const month = currentMonthNY();
+      const [accounts, curTxns, prevTxns, cats, bud] = await Promise.all([
         getAccounts(),
-        getTransactions({ month: 'all', limit: 5 }),
+        getTransactions({ month, limit: 5 }),
+        getTransactions({ month: shiftMonth(month, -1), limit: 5 }),
         getCategories(),
-        getBudgets(currentMonthNY()).catch(() => null),
+        getBudgets(month).catch(() => null),
       ]);
       setData(accounts);
-      setRecent(txns.transactions);
-      setReviewCount(txns.reviewCount);
+      setRecent(
+        [...curTxns.transactions, ...prevTxns.transactions]
+          .sort((a, b) => `${b.date}#${b.id}`.localeCompare(`${a.date}#${a.id}`))
+          .slice(0, 5),
+      );
+      setReviewCount(curTxns.reviewCount);
       setCategories(cats.categories);
       setBudget(bud);
       setError('');

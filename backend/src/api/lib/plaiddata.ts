@@ -11,7 +11,6 @@ import {
   getItem,
   putItem,
   queryAll,
-  scanAll,
   updateItem,
 } from './db.js';
 
@@ -245,8 +244,8 @@ export async function writeSnapshot() {
 }
 
 export async function listAccountsRaw() {
-  const all = await scanAll();
-  return all.filter((i) => i.PK === 'ACCT' && i.hidden !== true) as Record<
+  const all = await queryAll('ACCT');
+  return all.filter((i) => i.hidden !== true) as Record<
     string,
     unknown
   >[];

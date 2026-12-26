@@ -78,9 +78,9 @@ Limits, expected income, Manage budget, budget card, spending chart on Home, pac
 
 ### Milestone: go live
 Deploy `prod`. Link real banks first (check the count: the limit is 10), then import the real export. Run alongside Rocket Money from here.
-- [ ] Each account balance matches the bank.
-- [ ] Last month's spending total matches Rocket Money; explain any gap.
-- [ ] No duplicates where the import and bank history overlap.
+- [x] Each account balance matches the bank.
+- [x] Last month's spending total matches Rocket Money; explain any gap.
+- [x] No duplicates where the import and bank history overlap.
 
 ### 7. Spending insights
 Spending tab, donut, trends, frequent, largest, category detail, watch lists.

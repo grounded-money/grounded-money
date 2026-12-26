@@ -169,6 +169,49 @@ async function getTxnById(id: string) {
   return (rec as Record<string, unknown> | undefined) ?? null;
 }
 
+const MONTHS_PK = 'TXNIDX';
+const MONTHS_SK = 'months';
+
+/**
+ * Record which TXN# partitions contain data so 'all' queries can read just
+ * those partitions instead of scanning the whole table.
+ */
+export async function noteTxnMonths(months: Iterable<string>) {
+  const list = [...new Set(months)];
+  if (list.length === 0) return;
+  await ddb.send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: { PK: MONTHS_PK, SK: MONTHS_SK },
+      UpdateExpression: 'ADD #m :months',
+      ExpressionAttributeNames: { '#m': 'months' },
+      ExpressionAttributeValues: { ':months': new Set(list) },
+    }),
+  );
+}
+
+/**
+ * Every transaction row across all month partitions. Uses the month index;
+ * on first run after deploy (index absent) it scans once and backfills it.
+ */
+export async function allTxnRows() {
+  const idx = await getItem(MONTHS_PK, MONTHS_SK);
+  const raw = idx?.months as unknown;
+  if (raw) {
+    const months =
+      raw instanceof Set ? [...raw] : Array.isArray(raw) ? raw : [];
+    const pages = await Promise.all(months.map((m) => queryAll(txnPK(m))));
+    return pages.flat() as Record<string, unknown>[];
+  }
+  const all = await scanAll();
+  const rows = all.filter(
+    (r) => typeof r.PK === 'string' && r.PK.startsWith(TXN_PK_PREFIX),
+  ) as Record<string, unknown>[];
+  const months = [...new Set(rows.map((r) => String(r.PK).slice(4)))];
+  if (months.length > 0) await noteTxnMonths(months);
+  return rows;
+}
+
 async function writeTxn(rec: Record<string, unknown>) {
   const id = rec.id as string;
   const month = rec.month as string;
@@ -327,6 +370,7 @@ export async function syncItemTransactions(itemId: string): Promise<SyncItemResu
     let added = 0;
     let modified = 0;
     let removed = 0;
+    const months = new Set<string>();
 
     // Page through /transactions/sync. On a mid-pagination mutation, restart
     // from the stored cursor (nothing was applied yet for this run).
@@ -353,11 +397,15 @@ export async function syncItemTransactions(itemId: string): Promise<SyncItemResu
       }
 
       for (const t of res.added ?? []) {
-        await applyPlaidTransaction(t as unknown as PlaidTxn, rules);
+        const txn = t as unknown as PlaidTxn;
+        months.add(monthOf(txn.date));
+        await applyPlaidTransaction(txn, rules);
         added++;
       }
       for (const t of res.modified ?? []) {
-        await applyPlaidTransaction(t as unknown as PlaidTxn, rules);
+        const txn = t as unknown as PlaidTxn;
+        months.add(monthOf(txn.date));
+        await applyPlaidTransaction(txn, rules);
         modified++;
       }
       for (const t of res.removed ?? []) {
@@ -370,6 +418,7 @@ export async function syncItemTransactions(itemId: string): Promise<SyncItemResu
     }
 
     // Cursor is saved only after every page has been applied.
+    await noteTxnMonths(months);
     await updateItem('ITEM', itemId, { cursor: cursor ?? null });
     return { itemId, ok: true, added, modified, removed };
   } catch (e) {
@@ -457,10 +506,7 @@ export async function listTransactions(q: TxnQuery) {
   if (q.month && q.month !== 'all') {
     rows = (await queryAll(txnPK(q.month))) as Record<string, unknown>[];
   } else {
-    const all = await scanAll();
-    rows = all.filter((i) =>
-      String(i.PK).startsWith(TXN_PK_PREFIX),
-    ) as Record<string, unknown>[];
+    rows = await allTxnRows();
   }
   let groupIds: Set<string> | null = null;
   if (q.group) {
@@ -593,6 +639,7 @@ export async function createManualTransaction(body: Record<string, unknown>) {
     updatedAt: now(),
   };
   await writeTxn(rec);
+  await noteTxnMonths([month]);
   return toApi(rec);
 }
 

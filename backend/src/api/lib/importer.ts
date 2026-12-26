@@ -8,10 +8,16 @@ import {
   getItem,
   putItem,
   queryAll,
-  scanAll,
 } from './db.js';
 import { listCategories, type Category } from './categories.js';
-import { EDITABLE_FIELDS, monthOf, now, txnSK } from './transactions.js';
+import {
+  allTxnRows,
+  EDITABLE_FIELDS,
+  monthOf,
+  noteTxnMonths,
+  now,
+  txnSK,
+} from './transactions.js';
 
 export class ImportError extends Error {}
 
@@ -1016,6 +1022,7 @@ export async function stepImport(batchId: string) {
   const prevs: { id: string; prev: Record<string, unknown> }[] = [];
   const createdHere: string[] = [];
   const matchedHere: string[] = [];
+  const newMonths = new Set<string>();
   let created = 0;
   let matched = 0;
   let splitGroups = 0;
@@ -1038,9 +1045,11 @@ export async function stepImport(batchId: string) {
       else splitGroups++;
     } else {
       createdHere.push(await applyNewAction(a, batchId));
+      if (a.row?.date) newMonths.add(monthOf(a.row.date));
       created++;
     }
   }
+  if (newMonths.size > 0) await noteTxnMonths(newMonths);
 
   const newCursor = cursor + actions.length;
   const done = newCursor >= total;
@@ -1211,25 +1220,24 @@ function csvCell(v: unknown): string {
 }
 
 export async function exportCsv() {
-  const [all, cats] = await Promise.all([scanAll(), listCategories()]);
+  const [txns, acctRows, cats] = await Promise.all([
+    allTxnRows(),
+    queryAll('ACCT'),
+    listCategories(),
+  ]);
   const catName = new Map(
     (cats as unknown as Category[]).map((c) => [c.id, c.name] as const),
   );
   const acctLabel = new Map<string, string>();
-  for (const a of all) {
-    if (a.PK !== 'ACCT') continue;
-    const inst =
-      (a.importInstitution as string | undefined) ??
-      '' ;
+  for (const a of acctRows) {
+    const inst = (a.importInstitution as string | undefined) ?? '';
     acctLabel.set(
       a.SK as string,
       [inst, a.mask ? `···${a.mask}` : ''].filter(Boolean).join(' ') ||
         ((a.nickname as string) ?? ''),
     );
   }
-  const txns = all
-    .filter((r) => typeof r.PK === 'string' && r.PK.startsWith('TXN#'))
-    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  txns.sort((a, b) => String(a.date).localeCompare(String(b.date)));
 
   const header = [
     'Date',
