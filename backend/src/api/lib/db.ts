@@ -53,15 +53,26 @@ export async function updateItem(
   );
 }
 
-export async function queryAll(pk: string, projection?: string[]) {
+export async function queryAll(
+  pk: string,
+  projection?: string[],
+  sortKeyRange?: readonly [string, string],
+) {
   const items: Record<string, unknown>[] = [];
   let lastKey: Record<string, unknown> | undefined;
+  const values: Record<string, unknown> = { ':pk': pk };
+  let keyCondition = 'PK = :pk';
+  if (sortKeyRange) {
+    keyCondition += ' AND SK BETWEEN :skStart AND :skEnd';
+    values[':skStart'] = sortKeyRange[0];
+    values[':skEnd'] = sortKeyRange[1];
+  }
   do {
     const res = await ddb.send(
       new QueryCommand({
         TableName: TABLE_NAME,
-        KeyConditionExpression: 'PK = :pk',
-        ExpressionAttributeValues: { ':pk': pk },
+        KeyConditionExpression: keyCondition,
+        ExpressionAttributeValues: values,
         ExclusiveStartKey: lastKey,
         ...(projection?.length
           ? {

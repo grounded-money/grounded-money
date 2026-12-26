@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   buildPlan,
+  monthRangesCovering,
   norm,
   parseCsv,
   type AccountCtx,
@@ -14,6 +15,16 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const fixturePath = join(here, '../../../../fixtures/rocket-money-sample.csv');
 const fixture = readFileSync(fixturePath, 'utf8');
+
+describe('monthRangesCovering', () => {
+  it('pads the match range and bounds each month separately', () => {
+    expect(monthRangesCovering('2025-02-01', '2025-02-28')).toEqual([
+      { month: '2025-01', startDate: '2025-01-28', endDate: '2025-01-31' },
+      { month: '2025-02', startDate: '2025-02-01', endDate: '2025-02-28' },
+      { month: '2025-03', startDate: '2025-03-01', endDate: '2025-03-04' },
+    ]);
+  });
+});
 
 const ACCOUNTS: AccountCtx[] = [
   {

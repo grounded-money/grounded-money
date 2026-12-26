@@ -506,22 +506,38 @@ export function buildPlan(
 
 // ---------- DB context ----------
 
-function monthsCovering(minDate: string, maxDate: string): string[] {
+export function monthRangesCovering(
+  minDate: string,
+  maxDate: string,
+): { month: string; startDate: string; endDate: string }[] {
   // CSV match window is ±3 days, so pad the range by a few days each side.
   const lo = new Date(Date.parse(`${minDate}T00:00:00Z`) - 4 * 86400000);
   const hi = new Date(Date.parse(`${maxDate}T00:00:00Z`) + 4 * 86400000);
-  const months: string[] = [];
+  if (Number.isNaN(lo.getTime()) || Number.isNaN(hi.getTime())) return [];
+  const loDate = lo.toISOString().slice(0, 10);
+  const hiDate = hi.toISOString().slice(0, 10);
+  const ranges: { month: string; startDate: string; endDate: string }[] = [];
   const d = new Date(Date.UTC(lo.getUTCFullYear(), lo.getUTCMonth(), 1));
   const end = new Date(Date.UTC(hi.getUTCFullYear(), hi.getUTCMonth(), 1));
   while (d <= end) {
-    months.push(d.toISOString().slice(0, 7));
+    const month = d.toISOString().slice(0, 7);
+    const monthStart = `${month}-01`;
+    const monthEnd = new Date(
+      Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0),
+    )
+      .toISOString()
+      .slice(0, 10);
+    ranges.push({
+      month,
+      startDate: loDate > monthStart ? loDate : monthStart,
+      endDate: hiDate < monthEnd ? hiDate : monthEnd,
+    });
     d.setUTCMonth(d.getUTCMonth() + 1);
   }
-  return months;
+  return ranges;
 }
 
-// Only the fields matching/planning needs — full records are ~5x larger and
-// RCU is billed on bytes read, so projecting keeps big imports fast.
+// Return only fields needed for matching and planning.
 const TXN_MATCH_FIELDS = [
   'id',
   'month',
@@ -537,15 +553,20 @@ const TXN_MATCH_FIELDS = [
 async function loadContext(minDate?: string | null, maxDate?: string | null) {
   // Query only the partitions we need — a full-table scan is too slow (and
   // too expensive in RCU) once the table holds real transaction history.
-  const months =
-    minDate && maxDate ? monthsCovering(minDate, maxDate) : [];
+  const monthRanges =
+    minDate && maxDate ? monthRangesCovering(minDate, maxDate) : [];
   const [acctRows, itemRows, tagRows, cats, txnPages] = await Promise.all([
     queryAll('ACCT'),
     queryAll('ITEM'),
     queryAll('TAG'),
     listCategories(),
     Promise.all(
-      months.map((m) => queryAll(`TXN#${m}`, TXN_MATCH_FIELDS)),
+      monthRanges.map(({ month, startDate, endDate }) =>
+        queryAll(`TXN#${month}`, TXN_MATCH_FIELDS, [
+          `${startDate}#`,
+          `${endDate}#\uffff`,
+        ]),
+      ),
     ),
   ]);
   const items = itemRows.filter((r) => r.SK !== '#count');
