@@ -45,6 +45,9 @@ const COLORS = [
   '#F5C26B',
   '#A3B5AD',
   '#4A6B86',
+  '#F4A988',
+  '#E8A0BF',
+  '#8FC7E8',
 ];
 
 export function Organize({ onBack }: { onBack: () => void }) {
@@ -103,15 +106,13 @@ function CategoriesTab() {
     load();
   }, [load]);
 
-  const byName = (a: Category, b: Category) => a.name.localeCompare(b.name);
-  const custom = categories.filter((c) => c.custom).sort(byName);
-  const seeds = categories.filter((c) => !c.custom).sort(byName);
+  const sorted = [...categories].sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <div>
       {error && <p className="error">{error}</p>}
       <div className="card" style={{ padding: '4px 16px', marginBottom: 12 }}>
-        {custom.map((c) => (
+        {sorted.map((c) => (
           <CategoryRow
             key={c.id}
             category={c}
@@ -120,17 +121,6 @@ function CategoriesTab() {
               setFormOpen(true);
             }}
             onDelete={() => setDeleting(c)}
-          />
-        ))}
-        {seeds.map((c) => (
-          <CategoryRow
-            key={c.id}
-            category={c}
-            seed
-            onEdit={() => {
-              setEditing(c);
-              setFormOpen(true);
-            }}
           />
         ))}
       </div>
@@ -175,14 +165,12 @@ function CategoriesTab() {
 
 function CategoryRow({
   category,
-  seed,
   onEdit,
   onDelete,
 }: {
   category: Category;
-  seed?: boolean;
   onEdit: () => void;
-  onDelete?: () => void;
+  onDelete: () => void;
 }) {
   return (
     <div
@@ -201,7 +189,6 @@ function CategoryRow({
         <span style={{ display: 'block', fontSize: 15 }}>{category.name}</span>
         <span className="muted" style={{ fontSize: 12 }}>
           {GROUP_LABELS[category.group]}
-          {category.custom ? ' · Custom' : ''}
           {category.hidden ? ' · Hidden' : ''}
         </span>
       </span>
@@ -213,17 +200,14 @@ function CategoryRow({
       >
         <Pencil size={16} />
       </button>
-      {onDelete && (
-        <button
-          className="icon-btn"
-          aria-label={`Delete ${category.name}`}
-          onClick={onDelete}
-          style={{ width: 40, height: 40, color: 'var(--warn)' }}
-        >
-          <Trash2 size={16} />
-        </button>
-      )}
-      {seed && !category.hidden && null}
+      <button
+        className="icon-btn"
+        aria-label={`Delete ${category.name}`}
+        onClick={onDelete}
+        style={{ width: 40, height: 40, color: 'var(--warn)' }}
+      >
+        <Trash2 size={16} />
+      </button>
     </div>
   );
 }
@@ -239,7 +223,6 @@ function CategoryForm({
   onSaved: () => void;
 }) {
   const isNew = !category;
-  const isSeed = category && !category.custom;
   const [name, setName] = useState(category?.name ?? '');
   const [group, setGroup] = useState<Category['group']>(
     category?.group ?? 'spending',
@@ -263,7 +246,7 @@ function CategoryForm({
           hidden,
           icon,
           color,
-          ...(isSeed ? {} : { group }),
+          group,
         });
       }
       onSaved();
@@ -283,22 +266,20 @@ function CategoryForm({
           onChange={(e) => setName(e.target.value)}
         />
       </div>
-      {!isSeed && (
-        <div className="field">
-          <label htmlFor="cf-group">Group</label>
-          <select
-            id="cf-group"
-            value={group}
-            onChange={(e) => setGroup(e.target.value as Category['group'])}
-          >
-            {Object.entries(GROUP_LABELS).map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
+      <div className="field">
+        <label htmlFor="cf-group">Group</label>
+        <select
+          id="cf-group"
+          value={group}
+          onChange={(e) => setGroup(e.target.value as Category['group'])}
+        >
+          {Object.entries(GROUP_LABELS).map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+      </div>
       <div className="field">
         <label>Icon</label>
         <div className="icon-grid">

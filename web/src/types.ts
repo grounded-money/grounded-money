@@ -68,7 +68,6 @@ export interface Category {
   group: 'bills' | 'spending' | 'income' | 'excluded';
   icon: string;
   color: string;
-  custom?: boolean;
   hidden?: boolean;
 }
 

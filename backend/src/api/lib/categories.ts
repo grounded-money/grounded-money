@@ -125,7 +125,11 @@ export async function listCategories(): Promise<Category[]> {
     };
   });
   return [
-    ...(custom as unknown as Category[]),
+    // Older records may still carry a `custom` flag — drop it so created
+    // categories are indistinguishable from seeds.
+    ...(custom as unknown as (Category & { custom?: unknown })[]).map(
+      ({ custom: _c, ...rest }) => rest as Category,
+    ),
     ...seeds,
   ];
 }
@@ -148,7 +152,6 @@ export async function createCategory(body: Record<string, unknown>) {
     group,
     icon: typeof body.icon === 'string' ? body.icon : 'tag',
     color: typeof body.color === 'string' ? body.color : '#5CC8B2',
-    custom: true,
     hidden: false,
     createdAt: new Date().toISOString(),
   };
@@ -197,23 +200,40 @@ export async function updateCategory(id: string, body: Record<string, unknown>) 
 
 export async function deleteCategory(id: string, reassignTo: string) {
   const custom = await getItem('CAT', id);
-  if (!custom) {
-    throw new CategoryError('Only custom categories can be deleted');
+  const seed = isSeedCategory(id);
+  if (!custom && !seed) {
+    throw new CategoryError('Category not found');
+  }
+  if (id === reassignTo) {
+    throw new CategoryError('Choose a different category for its transactions');
   }
   const target = await getItem('CAT', reassignTo);
   const targetSeed = isSeedCategory(reassignTo);
   if (!target && !targetSeed) {
     throw new CategoryError('Choose a category for its transactions');
   }
-  // Reassign every transaction using this category.
+  // Reassign every transaction using this category — including split parts.
   const all = await scanAll();
   let moved = 0;
   for (const row of all) {
-    if (
-      typeof row.PK === 'string' &&
-      row.PK.startsWith('TXN#') &&
-      row.categoryId === id
-    ) {
+    if (typeof row.PK !== 'string' || !row.PK.startsWith('TXN#')) continue;
+    const splits = row.splits as
+      | { categoryId?: string; amount?: number }[]
+      | undefined;
+    const splitHit = splits?.some((s) => s.categoryId === id) ?? false;
+    if (row.categoryId !== id && !splitHit) continue;
+    if (splitHit) {
+      // Splits can't be patched in place — rewrite the whole record.
+      await putItem({
+        ...row,
+        categoryId: row.categoryId === id ? reassignTo : row.categoryId,
+        splits: splits!.map((s) => ({
+          ...s,
+          categoryId: s.categoryId === id ? reassignTo : s.categoryId,
+        })),
+        updatedAt: new Date().toISOString(),
+      });
+    } else {
       await ddb.send(
         new UpdateCommand({
           TableName: TABLE_NAME,
@@ -222,9 +242,21 @@ export async function deleteCategory(id: string, reassignTo: string) {
           ExpressionAttributeValues: { ':c': reassignTo },
         }),
       );
-      moved++;
     }
+    moved++;
   }
-  await deleteItem('CAT', id);
+  if (custom) {
+    await deleteItem('CAT', id);
+  } else {
+    // Seed categories live in code — deleting writes a hidden override.
+    const existing = (await getItem('CATOVERRIDE', id)) ?? {};
+    await putItem({
+      PK: 'CATOVERRIDE',
+      SK: id,
+      ...(existing as Record<string, unknown>),
+      hidden: true,
+      updatedAt: new Date().toISOString(),
+    });
+  }
   return { ok: true, moved };
 }

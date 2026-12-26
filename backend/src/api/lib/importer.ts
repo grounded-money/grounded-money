@@ -689,7 +689,6 @@ async function ensureCategory(name: string, id: string) {
     group: 'spending',
     icon: 'tag',
     color: '#A3B5AD',
-    custom: true,
     hidden: false,
     createdAt: now(),
   });
