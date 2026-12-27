@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, Download, Star } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, Download, RefreshCw, Star } from 'lucide-react';
 import {
   createWatchlist,
   deleteWatchlist,
   getCategoryDetail,
   getWatchlists,
+  type CategoryHistoryMonths,
   type CategoryDetailResponse,
   type CategorySpend,
 } from '../api/spending';
@@ -37,6 +38,8 @@ export function CategoryDetail({
   onChanged?: () => void;
 }) {
   const [data, setData] = useState<CategoryDetailResponse | null>(null);
+  const [historyMonths, setHistoryMonths] = useState<CategoryHistoryMonths>(1);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [sort, setSort] = useState<SortMode>('newest');
   const [watching, setWatching] = useState(false);
@@ -44,24 +47,32 @@ export function CategoryDetail({
   const [editingBudget, setEditingBudget] = useState(false);
   const [detail, setDetail] = useState<Transaction | null>(null);
   const [cats, setCats] = useState<Category[]>(categories);
+  const requestId = useRef(0);
 
   const load = useCallback(async () => {
+    const currentRequest = ++requestId.current;
+    setLoading(true);
+    setError('');
     try {
       const [d, w] = await Promise.all([
-        getCategoryDetail(category.categoryId),
+        getCategoryDetail(category.categoryId, historyMonths),
         getWatchlists().catch(() => ({ watchlists: [] })),
       ]);
+      if (currentRequest !== requestId.current) return;
       setData(d);
       setWatching(d.watching);
       const wItem = w.watchlists.find(
         (x) => x.type === 'category' && x.value === category.categoryId,
       );
       setWatchId(wItem?.id ?? null);
-      setError('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Can't load category");
+      if (currentRequest === requestId.current) {
+        setError(e instanceof Error ? e.message : "Can't load category");
+      }
+    } finally {
+      if (currentRequest === requestId.current) setLoading(false);
     }
-  }, [category.categoryId]);
+  }, [category.categoryId, historyMonths]);
 
   useEffect(() => {
     load();
@@ -133,6 +144,7 @@ export function CategoryDetail({
       timeZone: 'UTC',
     }),
   );
+  const historyLabel = `${historyMonths} ${historyMonths === 1 ? 'month' : 'months'}`;
   const budget = data?.budget;
   const ringPct =
     budget?.limit && budget.limit > 0
@@ -166,35 +178,47 @@ export function CategoryDetail({
       </div>
 
       {error && <p className="error">{error}</p>}
-      {!data && !error && <p className="muted">Loading…</p>}
+      {!data && loading && !error && <p className="muted">Loading…</p>}
 
       {data && (
         <>
-          <div className="card" style={{ marginBottom: 12 }}>
-            <h3 style={{ margin: '0 0 4px', fontSize: 15 }}>Monthly totals</h3>
+          <div className="card" style={{ marginBottom: 12 }} aria-busy={loading}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                marginBottom: 8,
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: 15 }}>
+                Monthly totals · last {historyLabel}
+              </h3>
+              {loading && <UpdatingIndicator />}
+            </div>
+            <div className="segmented" role="tablist" aria-label="History range">
+              {([1, 3, 6, 12] as const).map((months) => (
+                <button
+                  key={months}
+                  role="tab"
+                  aria-selected={historyMonths === months}
+                  className={historyMonths === months ? 'active' : ''}
+                  onClick={() => setHistoryMonths(months)}
+                >
+                  {months} mo
+                </button>
+              ))}
+            </div>
             {months.every((m) => m.spent === 0) ? (
               <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>
-                Builds as data comes in.
+                No transactions in the last {historyLabel}.
               </p>
             ) : (
-              <>
-                <BarChart
-                  values={months.map((m) => m.spent)}
-                  labels={labels}
-                />
-                <div
-                  className="muted"
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    fontSize: 11,
-                  }}
-                >
-                  {labels.map((l, i) => (
-                    <span key={i}>{l}</span>
-                  ))}
-                </div>
-              </>
+              <BarChart
+                values={months.map((m) => m.spent)}
+                labels={labels}
+              />
             )}
           </div>
 
@@ -238,7 +262,11 @@ export function CategoryDetail({
             </div>
           )}
 
-          <div className="card" style={{ marginBottom: 12, paddingBottom: 0 }}>
+          <div
+            className="card"
+            style={{ marginBottom: 12, paddingBottom: 0 }}
+            aria-busy={loading}
+          >
             <div
               style={{
                 display: 'flex',
@@ -247,10 +275,16 @@ export function CategoryDetail({
                 marginBottom: 4,
               }}
             >
-              <h3 style={{ margin: 0, fontSize: 15 }}>
-                Transactions · {data.transactions.length}
-              </h3>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 15 }}>
+                  Transactions · {data.transactions.length}
+                </h3>
+                <span className="muted" style={{ fontSize: 11 }}>
+                  Last {historyLabel}
+                </span>
+              </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                {loading && <UpdatingIndicator />}
                 <div className="segmented" role="tablist" aria-label="Sort">
                   {(
                     [
@@ -385,6 +419,25 @@ function BudgetRing({ pct, over }: { pct: number; over: boolean }) {
         {Math.round(pct * 100)}%
       </text>
     </svg>
+  );
+}
+
+function UpdatingIndicator() {
+  return (
+    <span
+      className="muted"
+      role="status"
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 4,
+        fontSize: 12,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      <RefreshCw size={13} style={{ animation: 'spin 1s linear infinite' }} />
+      Updating
+    </span>
   );
 }
 

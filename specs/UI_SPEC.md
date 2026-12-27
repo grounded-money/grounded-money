@@ -110,19 +110,19 @@ All: every subscription and bill with frequency, monthly equivalent and yearly t
 ## 6. Spending tab
 
 - Range pills: **Week, Month, Quarter, Year**.
-- Scrolling period picker, each with paired mini bars for income and spending. Selected period is outlined.
+- Scrolling period picker, each with paired mini bars for income and spending. Selected period is outlined; initially scroll to the current period at the right edge.
 - Card: Income, Total spent (expands to bills vs. spending), Net. Rows drill in.
 - Budget status card (4.5).
 Below the budget card, in order:
 
-1. **Breakdown.** Tabs **Categories | Tags**. Switch "Include bills" (on by default). Donut with a gap between segments, category icons on the large ones, and "Total spent in December" plus amount in the center. List rows: icon, name, percent of spend, amount. A category with net refunds shows `+$40` in `--good`; a money-in icon marks rows containing refunds. Net-negative categories get no segment. First 4 rows, then "See more".
-2. **Trends.** Category vs. 3 and 6 month average.
+1. **Breakdown.** Tabs **Categories | Tags**. Switch "Include bills" (on by default). Donut with thin, uniform gaps between segments and "Total spent in December" plus amount in the center. List rows: icon, name, percent of spend, amount. A category with net refunds shows `+$40` in `--good`; a money-in icon marks rows containing refunds. Net-negative categories get no segment. First 4 rows, then "See more". Toggling bills updates affected sections in place with progress indicators; keep unaffected sections visible.
+2. **Trends.** Category vs. 3 and 6 month average. Tapping a category opens its transaction detail.
 3. **Frequent merchants.** Count badge (`6x`), name, average, total. Top 3, "See more".
 4. **Largest purchases.** Hint: "Tap a transaction to ignore it." Top 3, "See more".
 5. **Needs categorizing.** Uncategorized rows; tapping the icon opens the category picker. Hidden when empty.
-6. **Not counted as spending.** Reimbursements, Transfers, Card payments, with totals. Tax deductible is a flag on a transaction and still counts as spending.
+6. **Not counted as spending.** Reimbursements, Transfers, Card payments, with totals and transaction counts beside each name. Tapping a group opens its transactions. Tax deductible is a flag on a transaction and still counts as spending.
 
-**Category or group detail:** back, title, star (adds to watch list), overflow. Monthly bar chart with values above bars, current month highlighted. Ring with "Left to spend" and "Edit budget". Transaction list with sort menu (Newest, Oldest, Largest), CSV export, and a sticky total.
+**Category or group detail:** back, title, star (adds to watch list), overflow. Default to the last month, with 3-, 6-, and 12-month options; both the monthly bars and transaction list use the selected range. Compact value labels above bars; current month highlighted. Ring with "Left to spend" and "Edit budget". Transaction list with sort menu (Newest, Oldest, Largest), CSV export, and a sticky total.
 
 ## 7. Transactions
 

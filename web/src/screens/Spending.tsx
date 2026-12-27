@@ -102,10 +102,10 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
   }, [loadMeta]);
 
   useEffect(() => {
-    if (data?.range === range && periodPickerRef.current) {
+    if (!detail && data?.range === range && periodPickerRef.current) {
       periodPickerRef.current.scrollLeft = periodPickerRef.current.scrollWidth;
     }
-  }, [data?.range, range]);
+  }, [data?.range, range, detail]);
 
   const catById = useMemo(
     () => new Map(categories.map((c) => [c.id, c] as const)),
@@ -135,7 +135,6 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
             label: c.name,
             amount: c.amount,
             color: c.color,
-            icon: c.icon,
           }))
       : (breakdown?.byTag ?? [])
           .filter((t) => t.amount > 0)

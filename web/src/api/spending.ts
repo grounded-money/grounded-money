@@ -2,6 +2,7 @@ import { api } from './client';
 import type { Transaction } from '../types';
 
 export type SpendRange = 'week' | 'month' | 'quarter' | 'year';
+export type CategoryHistoryMonths = 1 | 3 | 6 | 12;
 
 export interface SpendPeriodStat {
   key: string;
@@ -114,9 +115,12 @@ export function getSpending(
   return api<SpendingResponse>(`/spending?${params.toString()}`);
 }
 
-export function getCategoryDetail(id: string) {
+export function getCategoryDetail(
+  id: string,
+  months: CategoryHistoryMonths = 1,
+) {
   return api<CategoryDetailResponse>(
-    `/spending/category/${encodeURIComponent(id)}`,
+    `/spending/category/${encodeURIComponent(id)}?months=${months}`,
   );
 }
 

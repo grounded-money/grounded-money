@@ -616,9 +616,23 @@ const authedRoutes: Route[] = [
   {
     method: 'GET',
     pattern: compile('/spending/category/{id}'),
-    handler: async (_e, _a, _b, params) => {
+    handler: async (event, _a, _b, params) => {
+      const monthsParam = event.queryStringParameters?.months;
+      const months =
+        monthsParam === undefined || monthsParam === '1'
+          ? 1
+          : monthsParam === '3'
+            ? 3
+            : monthsParam === '6'
+              ? 6
+              : monthsParam === '12'
+                ? 12
+                : null;
+      if (months === null) {
+        return errors(400, ['months must be 1, 3, 6, or 12'], event);
+      }
       try {
-        return ok(await getCategoryDetail(params.id));
+        return ok(await getCategoryDetail(params.id, months), event);
       } catch (e) {
         if (e instanceof CategoryError) {
           return errors(e.message === 'Category not found' ? 404 : 400, [

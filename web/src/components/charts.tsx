@@ -1,11 +1,9 @@
 import { useMemo } from 'react';
-import { CategoryIcon } from './CategoryIcon';
 
 export interface DonutSegment {
   label: string;
   amount: number; // cents; only positive amounts get a segment
   color: string;
-  icon?: string;
 }
 
 /** Donut with a gap between segments and a centered total. */
@@ -23,18 +21,18 @@ export function Donut({
   const stroke = 22;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
-  const gap = 0.035; // fraction of circumference between segments
+  const gap = 2;
 
   const arcs = useMemo(() => {
     const positive = segments.filter((s) => s.amount > 0);
     const total = positive.reduce((t, s) => t + s.amount, 0);
-    if (total <= 0) return { arcs: [] as JSX.Element[], icons: [] as JSX.Element[], total: 0 };
+    if (total <= 0) return { arcs: [] as JSX.Element[], total: 0 };
     let offset = 0;
     const els: JSX.Element[] = [];
-    const icons: JSX.Element[] = [];
     positive.forEach((s, i) => {
       const frac = s.amount / total;
-      const len = Math.max(0, frac * c - gap * c);
+      const segmentLength = frac * c;
+      const len = segmentLength - Math.min(gap, segmentLength * 0.15);
       els.push(
         <circle
           key={i}
@@ -49,35 +47,9 @@ export function Donut({
           transform={`rotate(-90 ${size / 2} ${size / 2})`}
         />,
       );
-      // Category icon on large segments, at the segment's mid-angle.
-      if (s.icon && frac >= 0.09) {
-        const mid = offset + (frac * c) / 2;
-        const angle = (mid / c) * 2 * Math.PI - Math.PI / 2;
-        const cx = size / 2 + r * Math.cos(angle);
-        const cy = size / 2 + r * Math.sin(angle);
-        icons.push(
-          <span
-            key={`icon-${i}`}
-            style={{
-              position: 'absolute',
-              left: cx - 11,
-              top: cy - 11,
-              width: 22,
-              height: 22,
-              borderRadius: 6,
-              background: 'var(--surface)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <CategoryIcon icon={s.icon} color={s.color} size={16} />
-          </span>,
-        );
-      }
       offset += frac * c;
     });
-    return { arcs: els, icons, total };
+    return { arcs: els, total };
   }, [segments, c, gap, r, size, stroke]);
 
   return (
@@ -102,7 +74,6 @@ export function Donut({
         />
         {arcs.arcs}
       </svg>
-      {arcs.icons}
       <div
         style={{
           position: 'absolute',
@@ -125,6 +96,7 @@ export function Donut({
 /** Vertical bars with values above; `current` index highlighted. */
 export function BarChart({
   values,
+  labels,
   colors,
   height = 96,
 }: {
@@ -134,34 +106,50 @@ export function BarChart({
   height?: number;
 }) {
   const max = Math.max(...values.map(Math.abs), 1);
-  const W = 100;
+  const W = 360;
   const H = height;
+  const top = 16;
+  const viewHeight = top + H + 22;
   const slot = W / Math.max(values.length, 1);
-  const barW = Math.min(14, slot * 0.6);
+  const barW = Math.min(24, slot * 0.55);
   return (
     <svg
-      viewBox={`0 0 ${W} ${H + 14}`}
+      viewBox={`0 0 ${W} ${viewHeight}`}
       preserveAspectRatio="none"
-      style={{ width: '100%', height: H + 14, display: 'block' }}
+      style={{ width: '100%', height: viewHeight, display: 'block' }}
       role="img"
       aria-label="Monthly totals"
     >
       {values.map((v, i) => {
         const h = Math.max(2, (Math.abs(v) / max) * H);
         const x = i * slot + (slot - barW) / 2;
-        const y = H - h;
+        const y = top + H - h;
         const color = colors?.[i] ?? (i === values.length - 1 ? 'var(--accent)' : 'var(--prior)');
+        const dollars = Math.round(v / 100);
+        const valueLabel =
+          Math.abs(dollars) < 1000
+            ? dollars.toLocaleString()
+            : `${(dollars / 1000).toFixed(1).replace(/\.0$/, '')}k`;
         return (
           <g key={i}>
             <rect x={x} y={y} width={barW} height={h} rx={1.5} fill={color} />
             <text
               x={x + barW / 2}
-              y={y - 2}
+              y={Math.max(top - 4, y - 4)}
               textAnchor="middle"
-              fontSize={5}
+              fontSize={10}
               fill="var(--muted)"
             >
-              {v === 0 ? '' : Math.round(v / 100).toLocaleString()}
+              {v === 0 ? '' : valueLabel}
+            </text>
+            <text
+              x={i * slot + slot / 2}
+              y={top + H + 16}
+              textAnchor="middle"
+              fontSize={10}
+              fill="var(--muted)"
+            >
+              {labels?.[i] ?? ''}
             </text>
           </g>
         );

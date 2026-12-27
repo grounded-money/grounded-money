@@ -1,6 +1,5 @@
 import {
   todayNY,
-  txnMonths,
   txnRowsForMonths,
 } from './transactions.js';
 import { listCategories, CategoryError, type Category } from './categories.js';
@@ -218,6 +217,18 @@ export interface CategoryTrend {
   current: number;
   avg3: number;
   avg6: number;
+}
+
+export type CategoryHistoryMonths = 1 | 3 | 6 | 12;
+
+export function categoryHistoryMonthKeys(
+  today: string,
+  historyMonths: CategoryHistoryMonths,
+) {
+  const currentMonth = monthKey(today);
+  return Array.from({ length: historyMonths }, (_, i) =>
+    shiftMonthKey(currentMonth, -(historyMonths - 1 - i)),
+  );
 }
 
 /**
@@ -608,33 +619,29 @@ export async function getSpending(
 
 // ---------- category detail ----------
 
-const MONTHS_OF_HISTORY = 12;
-
 /**
  * Everything the category detail screen needs: monthly totals for the bar
  * chart, this month's budget ring, the transaction list, and whether the
  * category is on a watch list.
  */
-export async function getCategoryDetail(id: string) {
-  const [months0, cats, watchRows, budget] = await Promise.all([
-    txnMonths(),
+export async function getCategoryDetail(
+  id: string,
+  historyMonths: CategoryHistoryMonths = 1,
+) {
+  const today = todayNY();
+  const curMonth = monthKey(today);
+  const months = categoryHistoryMonthKeys(today, historyMonths);
+  const [cats, watchRows, budget] = await Promise.all([
     listCategories(),
     queryAll('WATCH').catch(() => []),
-    getBudgets(todayNY().slice(0, 7)).catch(() => null),
+    getBudgets(curMonth).catch(() => null),
   ]);
   const catList = cats as unknown as Category[];
   const cat = catList.find((c) => c.id === id);
   if (!cat) throw new CategoryError('Category not found');
 
-  const rows = await txnRowsForMonths(months0);
+  const rows = await txnRowsForMonths(months);
   const txns = rows as unknown as TxnLike[];
-  const today = todayNY();
-  const curMonth = monthKey(today);
-
-  // Last 12 calendar months including the current one.
-  const months = Array.from({ length: MONTHS_OF_HISTORY }, (_, i) =>
-    shiftMonthKey(curMonth, -(MONTHS_OF_HISTORY - 1 - i)),
-  );
   const monthly = new Map<string, number>(months.map((m) => [m, 0]));
 
   const transactions: (TxnLike & { categoryAmount: number })[] = [];

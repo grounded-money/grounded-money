@@ -3,6 +3,7 @@ import { SEED_CATEGORIES } from './categories.js';
 import {
   aggregatePeriod,
   buildPeriods,
+  categoryHistoryMonthKeys,
   categoryTrends,
   frequentMerchants,
   largestPurchases,
@@ -55,6 +56,22 @@ describe('buildPeriods', () => {
     expect(y).toHaveLength(6);
     expect(y[y.length - 1].key).toBe('2026');
     expect(y[y.length - 1].end).toBe('2026-12-15');
+  });
+});
+
+describe('categoryHistoryMonthKeys', () => {
+  it('returns only the selected recent month partitions across year boundaries', () => {
+    expect(categoryHistoryMonthKeys('2026-02-15', 1)).toEqual(['2026-02']);
+    expect(categoryHistoryMonthKeys('2026-02-15', 3)).toEqual([
+      '2025-12',
+      '2026-01',
+      '2026-02',
+    ]);
+    expect(categoryHistoryMonthKeys('2026-02-15', 6)).toHaveLength(6);
+    const twelveMonths = categoryHistoryMonthKeys('2026-02-15', 12);
+    expect(twelveMonths).toHaveLength(12);
+    expect(twelveMonths[0]).toBe('2025-03');
+    expect(twelveMonths[11]).toBe('2026-02');
   });
 });
 
