@@ -637,15 +637,8 @@ export function Bills() {
               <h3 style={{ margin: '0 0 4px', fontSize: 16 }}>
                 Card payments · {allCardPays.length}
               </h3>
-              <p className="muted" style={{ fontSize: 12, margin: '0 0 8px' }}>
-                Monthly autopays toward your card balances.
-              </p>
               {allCardPays.map((b) => (
-                <RecurringRow
-                  key={b.id}
-                  bill={b}
-                  onMenu={() => setMenuBill(b)}
-                />
+                <CardPayRow key={b.id} bill={b} />
               ))}
             </div>
           )}
@@ -804,6 +797,25 @@ function RecurringRow({
       >
         <MoreVertical size={18} />
       </button>
+    </div>
+  );
+}
+
+function CardPayRow({ bill }: { bill: RecurringBill }) {
+  const title = bill.cardName ?? bill.name;
+  return (
+    <div className="bill-row">
+      <Avatar name={title} />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="bill-name">{title}</div>
+        <div className="muted bill-sub">
+          next {txnDayLabel(bill.nextDate)}
+        </div>
+      </div>
+      <div className="bill-amount">
+        {bill.estimated ? '~' : ''}
+        {money(bill.amount)}
+      </div>
     </div>
   );
 }
