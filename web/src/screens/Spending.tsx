@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDownLeft, ChevronRight } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDownLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import {
   getSpending,
   type CategorySpend,
@@ -27,6 +27,10 @@ const RANGES: { key: SpendRange; label: string }[] = [
 ];
 
 const money = (cents: number) => formatMoney(cents, { cents: true });
+type CategoryDetailTarget = Pick<
+  CategorySpend,
+  'categoryId' | 'name' | 'icon' | 'color'
+>;
 
 export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
   const [range, setRange] = useState<SpendRange>('month');
@@ -35,35 +39,73 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
   const [data, setData] = useState<SpendingResponse | null>(null);
   const [budget, setBudget] = useState<BudgetsResponse | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [billUpdating, setBillUpdating] = useState(false);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'categories' | 'tags'>('categories');
   const [showAll, setShowAll] = useState(false);
   const [showAllLarge, setShowAllLarge] = useState(false);
   const [showSplit, setShowSplit] = useState(false);
-  const [detail, setDetail] = useState<CategorySpend | null>(null);
+  const [detail, setDetail] = useState<CategoryDetailTarget | null>(null);
   const [txnDetail, setTxnDetail] = useState<Transaction | null>(null);
   const [catForTxn, setCatForTxn] = useState<Transaction | null>(null);
+  const requestId = useRef(0);
+  const previousQuery = useRef({ range, includeBills, periodKey });
+  const periodPickerRef = useRef<HTMLDivElement>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (billsChanged = false) => {
+    const currentRequest = ++requestId.current;
+    setLoading(true);
+    setBillUpdating(billsChanged);
+    setError('');
     try {
-      const [s, b, c] = await Promise.all([
-        getSpending(range, includeBills, periodKey),
-        getBudgets(currentMonthNY()).catch(() => null),
-        getCategories().catch(() => ({ categories: [] })),
-      ]);
+      const s = await getSpending(range, includeBills, periodKey);
+      if (currentRequest !== requestId.current) return;
       setData(s);
-      setBudget(b);
-      setCategories(c.categories);
-      setError('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Can't reach your data.");
+      if (currentRequest === requestId.current) {
+        setError(e instanceof Error ? e.message : "Can't reach your data.");
+      }
+    } finally {
+      if (currentRequest === requestId.current) {
+        setLoading(false);
+        setBillUpdating(false);
+      }
     }
   }, [range, includeBills, periodKey]);
 
+  const loadMeta = useCallback(async () => {
+    const [b, c] = await Promise.all([
+      getBudgets(currentMonthNY()).catch(() => null),
+      getCategories().catch(() => ({ categories: [] })),
+    ]);
+    setBudget(b);
+    setCategories(c.categories);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    await Promise.all([load(), loadMeta()]);
+  }, [load, loadMeta]);
+
   useEffect(() => {
-    setData(null);
-    load();
+    const previous = previousQuery.current;
+    const billsChanged =
+      previous.range === range &&
+      previous.periodKey === periodKey &&
+      previous.includeBills !== includeBills;
+    previousQuery.current = { range, includeBills, periodKey };
+    load(billsChanged);
   }, [load]);
+
+  useEffect(() => {
+    loadMeta();
+  }, [loadMeta]);
+
+  useEffect(() => {
+    if (data?.range === range && periodPickerRef.current) {
+      periodPickerRef.current.scrollLeft = periodPickerRef.current.scrollWidth;
+    }
+  }, [data?.range, range]);
 
   const catById = useMemo(
     () => new Map(categories.map((c) => [c.id, c] as const)),
@@ -76,7 +118,7 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
         category={detail}
         categories={categories}
         onBack={() => setDetail(null)}
-        onChanged={load}
+        onChanged={refresh}
       />
     );
   }
@@ -136,6 +178,7 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
 
       {data && (
         <div
+          ref={periodPickerRef}
           className="period-picker"
           role="listbox"
           aria-label="Period"
@@ -156,11 +199,11 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
       )}
 
       {error && <p className="error">{error}</p>}
-      {!data && !error && <p className="muted">Loading…</p>}
+      {!data && loading && !error && <p className="muted">Loading…</p>}
 
       {data && summary && (
         <>
-          <div className="card" style={{ marginBottom: 12 }}>
+          <div className="card" style={{ marginBottom: 12 }} aria-busy={billUpdating}>
             <div className="summary-grid">
               <div>
                 <div className="muted" style={{ fontSize: 13 }}>
@@ -218,14 +261,17 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
                 </div>
               </div>
             </div>
-            <p className="muted" style={{ margin: '8px 0 0', fontSize: 12 }}>
-              {data.period.label}
-            </p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <p className="muted" style={{ margin: '8px 0 0', fontSize: 12 }}>
+                {data.period.label}
+              </p>
+              {billUpdating && <UpdatingIndicator />}
+            </div>
           </div>
 
           {budget && <BudgetStatus budget={budget} onOpen={onOpenBudgets} />}
 
-          <div className="card" style={{ marginBottom: 12 }}>
+          <div className="card" style={{ marginBottom: 12 }} aria-busy={billUpdating}>
             <div
               style={{
                 display: 'flex',
@@ -234,7 +280,10 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
                 marginBottom: 8,
               }}
             >
-              <h2 style={{ margin: 0, fontSize: 18 }}>Breakdown</h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <h2 style={{ margin: 0, fontSize: 18 }}>Breakdown</h2>
+                {billUpdating && <UpdatingIndicator />}
+              </div>
               <label
                 className="switch-row"
                 style={{ fontSize: 13, gap: 6 }}
@@ -329,14 +378,19 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
               {data.trends.map((t) => {
                 const delta = t.avg3 > 0 ? t.current - t.avg3 : null;
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={t.categoryId}
+                    aria-label={`View ${t.name} transactions`}
+                    onClick={() => setDetail(t)}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       gap: 10,
                       padding: '8px 0',
                       borderBottom: '1px solid var(--line)',
+                      width: '100%',
+                      textAlign: 'left',
                     }}
                   >
                     <CategoryIcon icon={t.icon} color={t.color} size={34} />
@@ -365,7 +419,8 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
                         </span>
                       )}
                     </span>
-                  </div>
+                    <ChevronRight size={16} className="muted" />
+                  </button>
                 );
               })}
             </div>
@@ -375,6 +430,7 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
             <CardList
               title="Frequent merchants"
               rows={data.frequent}
+              updating={billUpdating}
               renderRow={(m, i) => (
                 <div
                   key={m.key}
@@ -428,9 +484,12 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
 
           {data.largest.length > 0 && (
             <div className="card" style={{ marginBottom: 12 }}>
-              <h2 style={{ margin: '0 0 4px', fontSize: 18 }}>
-                Largest purchases
-              </h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <h2 style={{ margin: '0 0 4px', fontSize: 18 }}>
+                  Largest purchases
+                </h2>
+                {billUpdating && <UpdatingIndicator />}
+              </div>
               <p className="muted" style={{ margin: '0 0 8px', fontSize: 12 }}>
                 Tap a transaction to ignore it.
               </p>
@@ -457,9 +516,12 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
 
           {data.uncategorized.count > 0 && (
             <div className="card" style={{ marginBottom: 12 }}>
-              <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>
-                Needs categorizing
-              </h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>
+                  Needs categorizing
+                </h2>
+                {billUpdating && <UpdatingIndicator />}
+              </div>
               {data.uncategorized.items.map((t) => (
                 <UncategorizedRow
                   key={t.id}
@@ -483,23 +545,28 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
                 Not counted as spending
               </h2>
               {data.excluded.map((e) => (
-                <div
+                <button
+                  type="button"
                   key={e.categoryId}
+                  aria-label={`View ${e.count} transactions in ${e.name}`}
+                  onClick={() => setDetail(e)}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     gap: 10,
                     padding: '8px 0',
                     borderBottom: '1px solid var(--line)',
+                    width: '100%',
+                    textAlign: 'left',
                   }}
                 >
                   <CategoryIcon icon={e.icon} color={e.color} size={34} />
-                  <span style={{ flex: 1, fontSize: 15 }}>{e.name}</span>
-                  <span className="muted" style={{ fontSize: 12 }}>
-                    {e.count} txn{e.count === 1 ? '' : 's'}
+                  <span style={{ flex: 1, fontSize: 15 }}>
+                    {e.name} <span className="muted">({e.count})</span>
                   </span>
                   <span style={{ fontWeight: 600 }}>{money(e.amount)}</span>
-                </div>
+                  <ChevronRight size={16} className="muted" />
+                </button>
               ))}
             </div>
           )}
@@ -513,11 +580,11 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
           onClose={() => setTxnDetail(null)}
           onUpdated={(u) => {
             setTxnDetail(u);
-            load();
+            refresh();
           }}
           onDeleted={() => {
             setTxnDetail(null);
-            load();
+            refresh();
           }}
         />
       )}
@@ -528,7 +595,7 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
           onClose={() => setCatForTxn(null)}
           onSaved={() => {
             setCatForTxn(null);
-            load();
+            refresh();
           }}
         />
       )}
@@ -585,6 +652,25 @@ function CategoryRow({
   );
 }
 
+function UpdatingIndicator() {
+  return (
+    <span
+      className="muted"
+      role="status"
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 4,
+        fontSize: 12,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      <RefreshCw size={13} style={{ animation: 'spin 1s linear infinite' }} />
+      Updating
+    </span>
+  );
+}
+
 function TagRow({ row, total }: { row: TagSpend; total: number }) {
   const negative = row.amount < 0;
   const pct = total > 0 ? Math.round((row.amount / total) * 100) : 0;
@@ -624,17 +710,22 @@ function CardList<T>({
   rows,
   renderRow,
   limit = 3,
+  updating = false,
 }: {
   title: string;
   rows: T[];
   renderRow: (row: T, index: number) => JSX.Element;
   limit?: number;
+  updating?: boolean;
 }) {
   const [all, setAll] = useState(false);
   const visible = all ? rows : rows.slice(0, limit);
   return (
-    <div className="card" style={{ marginBottom: 12 }}>
-      <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>{title}</h2>
+    <div className="card" style={{ marginBottom: 12 }} aria-busy={updating}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>{title}</h2>
+        {updating && <UpdatingIndicator />}
+      </div>
       {visible.map(renderRow)}
       {rows.length > limit && (
         <button className="see-more" onClick={() => setAll((v) => !v)}>

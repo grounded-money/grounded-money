@@ -274,6 +274,7 @@ export function aggregatePeriod(
     if (!inPeriod(t, start, end) || t.ignore === 'everything') continue;
     const spend = txnSpendAmount(t, catGroup, includeBills);
     let txnInScope = false;
+    const countedExcluded = new Set<string>();
     for (const p of partsOf(t)) {
       const g = catGroup.get(p.categoryId);
       const c = catById.get(p.categoryId);
@@ -282,7 +283,10 @@ export function aggregatePeriod(
       if (g === 'excluded') {
         const e = exclMap.get(p.categoryId) ?? { amount: 0, count: 0 };
         e.amount += p.amount;
-        e.count += 1;
+        if (!countedExcluded.has(p.categoryId)) {
+          e.count += 1;
+          countedExcluded.add(p.categoryId);
+        }
         exclMap.set(p.categoryId, e);
       }
       if (SPEND_GROUPS.has(g) && (includeBills || g !== 'bills')) {

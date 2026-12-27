@@ -20,6 +20,10 @@ import type { Category, Transaction } from '../types';
 const money = (cents: number) => formatMoney(cents, { cents: true });
 
 type SortMode = 'newest' | 'oldest' | 'largest';
+type CategoryDetailTarget = Pick<
+  CategorySpend,
+  'categoryId' | 'name' | 'icon' | 'color'
+>;
 
 export function CategoryDetail({
   category,
@@ -27,7 +31,7 @@ export function CategoryDetail({
   onBack,
   onChanged,
 }: {
-  category: CategorySpend;
+  category: CategoryDetailTarget;
   categories: Category[];
   onBack: () => void;
   onChanged?: () => void;

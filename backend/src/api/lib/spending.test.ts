@@ -116,6 +116,22 @@ describe('aggregatePeriod', () => {
     expect(card?.amount).toBe(9000);
   });
 
+  it('counts an excluded transaction once even when multiple splits use that category', () => {
+    const split = txn({
+      id: 'split-card-payment',
+      amount: 5000,
+      categoryId: 'card-payments',
+      splits: [
+        { categoryId: 'card-payments', amount: 2000 },
+        { categoryId: 'card-payments', amount: 3000 },
+      ],
+    });
+    const agg = aggregatePeriod([split], cats, '2026-12-01', '2026-12-31', true);
+    const card = agg.excluded.find((e) => e.categoryId === 'card-payments');
+    expect(card?.count).toBe(1);
+    expect(card?.amount).toBe(5000);
+  });
+
   it('attributes tagged transactions to each tag', () => {
     const tagged = [
       txn({ id: 'a', amount: 1000, tags: ['new|another'] }),
