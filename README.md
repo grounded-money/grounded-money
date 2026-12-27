@@ -120,7 +120,7 @@ npm run build      # typecheck + production build (uses .env.production)
 npm test
 ```
 
-`web/.env.production` holds the public Cognito/API config for the deployed `dev` stack — update it after redeploys if outputs change. The GitHub Actions workflow `.github/workflows/deploy-web.yml` builds `web/` and deploys to GitHub Pages on push to `master` (Pages must be enabled with source "GitHub Actions" in repo settings).
+`web/.env` points local dev at the `dev` stack; `web/.env.production` holds the public Cognito/API config for `prod` and is what GitHub Pages ships — update it if prod stack outputs change. The GitHub Actions workflow `.github/workflows/deploy-web.yml` builds `web/` and deploys to GitHub Pages on push to `master` (Pages must be enabled with source "GitHub Actions" in repo settings). Deploy backend changes to both stacks: `sam deploy` (dev) and `sam deploy --config-env prod`.
 
 ## Specs
 
