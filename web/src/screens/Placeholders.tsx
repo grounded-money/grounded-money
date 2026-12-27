@@ -4,6 +4,7 @@ import { LinkedAccounts } from './LinkedAccounts';
 import { Organize } from './Organize';
 import { ImportExport } from './ImportExport';
 import { Budgets } from './Budgets';
+import { WatchLists } from './WatchLists';
 
 function Placeholder({ title }: { title: string }) {
   return (
@@ -20,18 +21,15 @@ export function Bills() {
   return <Placeholder title="Bills" />;
 }
 
-export function Spending() {
-  return <Placeholder title="Spending" />;
-}
+export type MoreView =
+  | 'menu'
+  | 'linked'
+  | 'organize'
+  | 'import'
+  | 'budgets'
+  | 'watchlists';
 
-export type MoreView = 'menu' | 'linked' | 'organize' | 'import' | 'budgets';
-
-const menuItems = [
-  'Net worth',
-  'Goals and funds',
-  'Watch lists',
-  'Alerts',
-];
+const menuItems = ['Net worth', 'Goals and funds', 'Alerts'];
 
 export function More({
   view,
@@ -54,6 +52,9 @@ export function More({
   }
   if (view === 'budgets') {
     return <Budgets onBack={() => setView('menu')} />;
+  }
+  if (view === 'watchlists') {
+    return <WatchLists onBack={() => setView('menu')} />;
   }
 
   return (
@@ -81,6 +82,13 @@ export function More({
         </button>
         <button className="more-menu-item" onClick={() => setView('import')}>
           <span>Import and export</span>
+          <ChevronRight size={20} aria-hidden />
+        </button>
+        <button
+          className="more-menu-item"
+          onClick={() => setView('watchlists')}
+        >
+          <span>Watch lists</span>
           <ChevronRight size={20} aria-hidden />
         </button>
         {menuItems.map((label) => (

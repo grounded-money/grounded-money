@@ -5,12 +5,8 @@ import { useAuth } from './auth/AuthContext';
 import { SignIn } from './screens/SignIn';
 import { Home } from './screens/Home';
 import { Activity } from './screens/Activity';
-import {
-  Bills,
-  More,
-  Spending,
-  type MoreView,
-} from './screens/Placeholders';
+import { Bills, More, type MoreView } from './screens/Placeholders';
+import { Spending } from './screens/Spending';
 import { TabBar, type Tab } from './components/TabBar';
 import { UpdateBanner } from './components/UpdateBanner';
 import './app.css';

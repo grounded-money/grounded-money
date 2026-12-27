@@ -345,7 +345,7 @@ function CategoryTxns({
 
 // ---------------- Manage budget ----------------
 
-function ManageBudget({
+export function ManageBudget({
   month,
   onClose,
   onSaved,

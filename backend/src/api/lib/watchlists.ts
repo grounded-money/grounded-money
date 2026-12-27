@@ -1,0 +1,143 @@
+import { randomBytes } from 'node:crypto';
+import { deleteItem, getItem, putItem, queryAll } from './db.js';
+import { allTxnRows, monthOf, todayNY } from './transactions.js';
+import { listCategories, type Category } from './categories.js';
+import { monthKey, partsOf, txnSpendAmount } from './spending.js';
+
+export class WatchError extends Error {}
+
+interface WatchRecord {
+  PK: string;
+  SK: string;
+  id: string;
+  type: 'merchant' | 'category';
+  value: string; // merchant match text or categoryId
+  label: string;
+  createdAt: string;
+}
+
+async function listRecords(): Promise<WatchRecord[]> {
+  const rows = await queryAll('WATCH');
+  return rows
+    .filter((r) => typeof r.SK === 'string' && !r.SK.startsWith('#'))
+    .map((r) => r as unknown as WatchRecord);
+}
+
+function merchantHaystack(t: Record<string, unknown>) {
+  return [t.name, t.customName, t.merchantName, t.description]
+    .filter(Boolean)
+    .map((v) => String(v).toLowerCase())
+    .join('\n');
+}
+
+function matchesWatch(
+  w: WatchRecord,
+  t: Record<string, unknown>,
+  catGroup: Map<string, Category['group']>,
+): number {
+  // Returns the transaction's in-scope spend when it matches, else 0.
+  if ((t.ignore as string | undefined) === 'everything') return 0;
+  const typed = t as unknown as Parameters<typeof txnSpendAmount>[0];
+  if (w.type === 'category') {
+    const parts = partsOf(typed);
+    const hit = parts.some((p) => p.categoryId === w.value);
+    if (!hit) return 0;
+    return parts
+      .filter((p) => p.categoryId === w.value)
+      .reduce((s, p) => s + p.amount, 0);
+  }
+  const needle = w.value.toLowerCase();
+  if (!merchantHaystack(t).includes(needle)) return 0;
+  return txnSpendAmount(typed, catGroup, true);
+}
+
+const SERIES_MONTHS = 6;
+
+export async function listWatchlists() {
+  const [records, rows, cats] = await Promise.all([
+    listRecords(),
+    allTxnRows(),
+    listCategories(),
+  ]);
+  const catList = cats as unknown as Category[];
+  const catGroup = new Map(catList.map((c) => [c.id, c.group] as const));
+  const txns = rows as unknown as Record<string, unknown>[];
+  const today = todayNY();
+  const curMonth = monthKey(today);
+
+  // Series covers the last 6 calendar months including the current one.
+  const seriesMonths: string[] = [];
+  for (let i = SERIES_MONTHS - 1; i >= 0; i--) {
+    const [y, m] = curMonth.split('-').map(Number);
+    const d = new Date(Date.UTC(y, m - 1 - i, 1));
+    seriesMonths.push(
+      `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`,
+    );
+  }
+
+  return records.map((w) => {
+    const byMonth = new Map<string, number>(seriesMonths.map((m) => [m, 0]));
+    let thisMonth = 0;
+    for (const t of txns) {
+      const mk = monthOf(t.date as string);
+      if (!byMonth.has(mk)) continue;
+      const amt = matchesWatch(w, t, catGroup);
+      if (amt === 0) continue;
+      byMonth.set(mk, (byMonth.get(mk) ?? 0) + amt);
+      if (mk === curMonth) thisMonth += amt;
+    }
+    const series = seriesMonths.map((month) => ({
+      month,
+      amount: byMonth.get(month) ?? 0,
+    }));
+    const total = series.reduce((s, p) => s + p.amount, 0);
+    const monthlyAvg = Math.round(total / SERIES_MONTHS);
+    const { PK: _p, SK: _s, ...rest } = w;
+    return { ...rest, thisMonth, monthlyAvg, series };
+  });
+}
+
+export async function createWatchlist(body: Record<string, unknown>) {
+  const type = body.type === 'category' ? 'category' : 'merchant';
+  const value = String(body.value ?? '').trim();
+  if (!value) throw new WatchError('value is required');
+
+  let label = value;
+  if (type === 'category') {
+    const cats = (await listCategories()) as unknown as Category[];
+    const cat = cats.find((c) => c.id === value);
+    if (!cat) throw new WatchError('Unknown category');
+    label = cat.name;
+  } else if (value.length > 80) {
+    throw new WatchError('merchant text is too long');
+  }
+
+  // One watch per merchant/category.
+  const existing = await listRecords();
+  const dup = existing.find((w) => w.type === type && w.value === value);
+  if (dup) {
+    const { PK: _p, SK: _s, ...rest } = dup;
+    return rest;
+  }
+
+  const id = `w-${randomBytes(4).toString('hex')}`;
+  const rec: WatchRecord = {
+    PK: 'WATCH',
+    SK: id,
+    id,
+    type,
+    value,
+    label,
+    createdAt: new Date().toISOString(),
+  };
+  await putItem(rec as unknown as Record<string, unknown>);
+  const { PK: _p, SK: _s, ...rest } = rec;
+  return rest;
+}
+
+export async function deleteWatchlist(id: string) {
+  const rec = await getItem('WATCH', id);
+  if (!rec) throw new WatchError('Watch list not found');
+  await deleteItem('WATCH', id);
+  return { ok: true };
+}

@@ -49,6 +49,13 @@ import {
 } from './lib/importer.js';
 import { BudgetError, getBudgets, putBudgets } from './lib/budgets.js';
 import { scanAll } from './lib/db.js';
+import { getCategoryDetail, getSpending } from './lib/spending.js';
+import {
+  createWatchlist,
+  deleteWatchlist,
+  listWatchlists,
+  WatchError,
+} from './lib/watchlists.js';
 
 type Auth = { sub: string; email?: string };
 type Params = Record<string, string>;
@@ -593,6 +600,68 @@ const authedRoutes: Route[] = [
     method: 'GET',
     pattern: compile('/export'),
     handler: async () => ok(await exportCsv()),
+  },
+
+  {
+    method: 'GET',
+    pattern: compile('/spending'),
+    handler: async (event) => {
+      const qp = event.queryStringParameters ?? {};
+      return ok(
+        await getSpending(qp.range, qp.includeBills, qp.period),
+        event,
+      );
+    },
+  },
+  {
+    method: 'GET',
+    pattern: compile('/spending/category/{id}'),
+    handler: async (_e, _a, _b, params) => {
+      try {
+        return ok(await getCategoryDetail(params.id));
+      } catch (e) {
+        if (e instanceof CategoryError) {
+          return errors(e.message === 'Category not found' ? 404 : 400, [
+            e.message,
+          ]);
+        }
+        throw e;
+      }
+    },
+  },
+
+  {
+    method: 'GET',
+    pattern: compile('/watchlists'),
+    handler: async () => ok({ watchlists: await listWatchlists() }),
+  },
+  {
+    method: 'POST',
+    pattern: compile('/watchlists'),
+    handler: async (_e, _a, body) => {
+      try {
+        return ok(await createWatchlist(body));
+      } catch (e) {
+        if (e instanceof WatchError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: compile('/watchlists/{id}'),
+    handler: async (_e, _a, _b, params) => {
+      try {
+        return ok(await deleteWatchlist(params.id));
+      } catch (e) {
+        if (e instanceof WatchError) {
+          return errors(e.message === 'Watch list not found' ? 404 : 400, [
+            e.message,
+          ]);
+        }
+        throw e;
+      }
+    },
   },
 
   {

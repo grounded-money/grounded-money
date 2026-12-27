@@ -1,0 +1,847 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowDownLeft, ChevronRight } from 'lucide-react';
+import {
+  getSpending,
+  type CategorySpend,
+  type SpendRange,
+  type SpendingResponse,
+  type TagSpend,
+} from '../api/spending';
+import { getBudgets, type BudgetsResponse } from '../api/budgets';
+import { getCategories, updateTransaction } from '../api/transactions';
+import { CategoryIcon } from '../components/CategoryIcon';
+import { CategoryPicker } from '../components/CategoryPicker';
+import { Donut, MiniPair, type DonutSegment } from '../components/charts';
+import { Sheet } from '../components/Sheet';
+import { TxnDetail } from '../components/TxnDetail';
+import { TxnRow } from '../components/TxnRow';
+import { CategoryDetail } from './CategoryDetail';
+import { formatMoney, monthLabel, currentMonthNY } from '../utils/format';
+import type { Category, Transaction } from '../types';
+
+const RANGES: { key: SpendRange; label: string }[] = [
+  { key: 'week', label: 'Week' },
+  { key: 'month', label: 'Month' },
+  { key: 'quarter', label: 'Quarter' },
+  { key: 'year', label: 'Year' },
+];
+
+const money = (cents: number) => formatMoney(cents, { cents: true });
+
+export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
+  const [range, setRange] = useState<SpendRange>('month');
+  const [includeBills, setIncludeBills] = useState(true);
+  const [periodKey, setPeriodKey] = useState<string | undefined>();
+  const [data, setData] = useState<SpendingResponse | null>(null);
+  const [budget, setBudget] = useState<BudgetsResponse | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState<'categories' | 'tags'>('categories');
+  const [showAll, setShowAll] = useState(false);
+  const [showAllLarge, setShowAllLarge] = useState(false);
+  const [showSplit, setShowSplit] = useState(false);
+  const [detail, setDetail] = useState<CategorySpend | null>(null);
+  const [txnDetail, setTxnDetail] = useState<Transaction | null>(null);
+  const [catForTxn, setCatForTxn] = useState<Transaction | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [s, b, c] = await Promise.all([
+        getSpending(range, includeBills, periodKey),
+        getBudgets(currentMonthNY()).catch(() => null),
+        getCategories().catch(() => ({ categories: [] })),
+      ]);
+      setData(s);
+      setBudget(b);
+      setCategories(c.categories);
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Can't reach your data.");
+    }
+  }, [range, includeBills, periodKey]);
+
+  useEffect(() => {
+    setData(null);
+    load();
+  }, [load]);
+
+  const catById = useMemo(
+    () => new Map(categories.map((c) => [c.id, c] as const)),
+    [categories],
+  );
+
+  if (detail) {
+    return (
+      <CategoryDetail
+        category={detail}
+        categories={categories}
+        onBack={() => setDetail(null)}
+        onChanged={load}
+      />
+    );
+  }
+
+  const summary = data?.summary;
+  const breakdown = data?.breakdown;
+  const total = breakdown?.total ?? 0;
+
+  const segments: DonutSegment[] =
+    tab === 'categories'
+      ? (breakdown?.byCategory ?? [])
+          .filter((c) => c.amount > 0)
+          .map((c) => ({
+            label: c.name,
+            amount: c.amount,
+            color: c.color,
+            icon: c.icon,
+          }))
+      : (breakdown?.byTag ?? [])
+          .filter((t) => t.amount > 0)
+          .map((t, i) => ({
+            label: t.tag,
+            amount: t.amount,
+            color: `hsl(${(i * 47) % 360} 45% 55%)`,
+          }));
+
+  const rows: (CategorySpend | TagSpend)[] =
+    tab === 'categories'
+      ? (breakdown?.byCategory ?? [])
+      : (breakdown?.byTag ?? []);
+  const visibleRows = showAll ? rows : rows.slice(0, 4);
+
+  return (
+    <section aria-label="Spending">
+      <div
+        style={{
+          display: 'flex',
+          gap: 6,
+          marginBottom: 12,
+          overflowX: 'auto',
+          paddingBottom: 2,
+        }}
+      >
+        {RANGES.map((r) => (
+          <button
+            key={r.key}
+            className={`pill${range === r.key ? ' pill-active' : ''}`}
+            onClick={() => {
+              setRange(r.key);
+              setPeriodKey(undefined);
+            }}
+          >
+            {r.label}
+          </button>
+        ))}
+      </div>
+
+      {data && (
+        <div
+          className="period-picker"
+          role="listbox"
+          aria-label="Period"
+        >
+          {data.periods.map((p) => (
+            <button
+              key={p.key}
+              role="option"
+              aria-selected={p.key === data.period.key}
+              className={`period-chip${p.key === data.period.key ? ' period-chip-active' : ''}`}
+              onClick={() => setPeriodKey(p.key)}
+            >
+              <span className="period-chip-label">{p.label}</span>
+              <MiniPair income={p.income} spend={p.spend} />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {error && <p className="error">{error}</p>}
+      {!data && !error && <p className="muted">Loading…</p>}
+
+      {data && summary && (
+        <>
+          <div className="card" style={{ marginBottom: 12 }}>
+            <div className="summary-grid">
+              <div>
+                <div className="muted" style={{ fontSize: 13 }}>
+                  Income
+                </div>
+                <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--good)' }}>
+                  {money(summary.income)}
+                </div>
+              </div>
+              <div>
+                <button
+                  onClick={() => setShowSplit((v) => !v)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    color: 'var(--text)',
+                  }}
+                  aria-expanded={showSplit}
+                >
+                  <span className="muted" style={{ fontSize: 13 }}>
+                    Total spent
+                  </span>
+                  <ChevronRight
+                    size={14}
+                    style={{
+                      transform: showSplit ? 'rotate(90deg)' : 'none',
+                      color: 'var(--muted)',
+                    }}
+                  />
+                </button>
+                <div style={{ fontSize: 20, fontWeight: 700 }}>
+                  {money(summary.totalSpent)}
+                </div>
+                {showSplit && (
+                  <div className="muted" style={{ fontSize: 13 }}>
+                    Bills {money(summary.billsSpent)} · Spending{' '}
+                    {money(summary.otherSpent)}
+                  </div>
+                )}
+              </div>
+              <div>
+                <div className="muted" style={{ fontSize: 13 }}>
+                  Net
+                </div>
+                <div
+                  style={{
+                    fontSize: 20,
+                    fontWeight: 700,
+                    color: summary.net < 0 ? 'var(--warn)' : 'var(--good)',
+                  }}
+                >
+                  {summary.net < 0 ? '-' : '+'}
+                  {money(Math.abs(summary.net))}
+                </div>
+              </div>
+            </div>
+            <p className="muted" style={{ margin: '8px 0 0', fontSize: 12 }}>
+              {data.period.label}
+            </p>
+          </div>
+
+          {budget && <BudgetStatus budget={budget} onOpen={onOpenBudgets} />}
+
+          <div className="card" style={{ marginBottom: 12 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 8,
+              }}
+            >
+              <h2 style={{ margin: 0, fontSize: 18 }}>Breakdown</h2>
+              <label
+                className="switch-row"
+                style={{ fontSize: 13, gap: 6 }}
+              >
+                Include bills
+                <input
+                  type="checkbox"
+                  checked={includeBills}
+                  onChange={(e) => setIncludeBills(e.target.checked)}
+                />
+              </label>
+            </div>
+            <div className="segmented" role="tablist" aria-label="Breakdown by">
+              <button
+                role="tab"
+                aria-selected={tab === 'categories'}
+                className={tab === 'categories' ? 'active' : ''}
+                onClick={() => setTab('categories')}
+              >
+                Categories
+              </button>
+              <button
+                role="tab"
+                aria-selected={tab === 'tags'}
+                className={tab === 'tags' ? 'active' : ''}
+                onClick={() => setTab('tags')}
+              >
+                Tags
+              </button>
+            </div>
+
+            {total === 0 ? (
+              <p className="muted" style={{ margin: '12px 0 0' }}>
+                No spending in this period.
+              </p>
+            ) : (
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 16,
+                  alignItems: 'center',
+                  marginTop: 12,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <Donut
+                  segments={segments}
+                  centerTop={`Total spent in ${
+                    data.range === 'month'
+                      ? monthLabel(data.period.start.slice(0, 7))
+                      : data.period.label.replace(/^This /, 'this ')
+                  }`}
+                  centerBottom={money(total)}
+                />
+                <div style={{ flex: 1, minWidth: 180 }}>
+                  {visibleRows.map((r) =>
+                    'tag' in r ? (
+                      <TagRow key={r.tag} row={r} total={total} />
+                    ) : (
+                      <CategoryRow
+                        key={r.categoryId}
+                        row={r}
+                        total={total}
+                        onClick={() => setDetail(r)}
+                      />
+                    ),
+                  )}
+                  {rows.length === 0 && (
+                    <p className="muted" style={{ fontSize: 13 }}>
+                      Nothing to show.
+                    </p>
+                  )}
+                  {rows.length > 4 && (
+                    <button
+                      className="see-more"
+                      onClick={() => setShowAll((v) => !v)}
+                    >
+                      {showAll ? 'Show less' : `See more (${rows.length - 4})`}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {data.trends.length > 0 && (
+            <div className="card" style={{ marginBottom: 12 }}>
+              <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>Trends</h2>
+              <p className="muted" style={{ margin: '0 0 8px', fontSize: 12 }}>
+                This month vs. 3- and 6-month averages
+              </p>
+              {data.trends.map((t) => {
+                const delta = t.avg3 > 0 ? t.current - t.avg3 : null;
+                return (
+                  <div
+                    key={t.categoryId}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '8px 0',
+                      borderBottom: '1px solid var(--line)',
+                    }}
+                  >
+                    <CategoryIcon icon={t.icon} color={t.color} size={34} />
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: 'block', fontSize: 15 }}>
+                        {t.name}
+                      </span>
+                      <span className="muted" style={{ fontSize: 12 }}>
+                        avg {money(t.avg3)} (3 mo) · {money(t.avg6)} (6 mo)
+                      </span>
+                    </span>
+                    <span style={{ textAlign: 'right' }}>
+                      <span style={{ display: 'block', fontWeight: 600 }}>
+                        {money(t.current)}
+                      </span>
+                      {delta !== null && delta !== 0 && (
+                        <span
+                          className="muted"
+                          style={{
+                            fontSize: 12,
+                            color: delta > 0 ? 'var(--warn)' : 'var(--good)',
+                          }}
+                        >
+                          {delta > 0 ? '+' : ''}
+                          {money(delta)} vs avg
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {data.frequent.length > 0 && (
+            <CardList
+              title="Frequent merchants"
+              rows={data.frequent}
+              renderRow={(m, i) => (
+                <div
+                  key={m.key}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '8px 0',
+                    borderBottom: '1px solid var(--line)',
+                  }}
+                >
+                  <span
+                    className="muted"
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 8,
+                      background: 'var(--bg)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {i < 3 ? `${m.count}x` : ''}
+                  </span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span
+                      style={{
+                        display: 'block',
+                        fontSize: 15,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {m.name}
+                    </span>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      avg {money(m.avg)}
+                    </span>
+                  </span>
+                  <span style={{ fontWeight: 600 }}>{money(m.total)}</span>
+                </div>
+              )}
+              limit={3}
+            />
+          )}
+
+          {data.largest.length > 0 && (
+            <div className="card" style={{ marginBottom: 12 }}>
+              <h2 style={{ margin: '0 0 4px', fontSize: 18 }}>
+                Largest purchases
+              </h2>
+              <p className="muted" style={{ margin: '0 0 8px', fontSize: 12 }}>
+                Tap a transaction to ignore it.
+              </p>
+              {data.largest.slice(0, showAllLarge ? undefined : 3).map((t) => (
+                <TxnRow
+                  key={t.id}
+                  txn={t}
+                  category={catById.get(t.categoryId)}
+                  onClick={() => setTxnDetail(t)}
+                />
+              ))}
+              {data.largest.length > 3 && (
+                <button
+                  className="see-more"
+                  onClick={() => setShowAllLarge((v) => !v)}
+                >
+                  {showAllLarge
+                    ? 'Show less'
+                    : `See more (${data.largest.length - 3})`}
+                </button>
+              )}
+            </div>
+          )}
+
+          {data.uncategorized.count > 0 && (
+            <div className="card" style={{ marginBottom: 12 }}>
+              <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>
+                Needs categorizing
+              </h2>
+              {data.uncategorized.items.map((t) => (
+                <UncategorizedRow
+                  key={t.id}
+                  txn={t}
+                  category={catById.get(t.categoryId)}
+                  onPickCategory={() => setCatForTxn(t)}
+                  onOpen={() => setTxnDetail(t)}
+                />
+              ))}
+              <p className="muted" style={{ margin: '4px 0 0', fontSize: 12 }}>
+                {data.uncategorized.count} uncategorized transaction
+                {data.uncategorized.count === 1 ? '' : 's'} — tap one to
+                categorize.
+              </p>
+            </div>
+          )}
+
+          {data.excluded.length > 0 && (
+            <div className="card" style={{ marginBottom: 12 }}>
+              <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>
+                Not counted as spending
+              </h2>
+              {data.excluded.map((e) => (
+                <div
+                  key={e.categoryId}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '8px 0',
+                    borderBottom: '1px solid var(--line)',
+                  }}
+                >
+                  <CategoryIcon icon={e.icon} color={e.color} size={34} />
+                  <span style={{ flex: 1, fontSize: 15 }}>{e.name}</span>
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    {e.count} txn{e.count === 1 ? '' : 's'}
+                  </span>
+                  <span style={{ fontWeight: 600 }}>{money(e.amount)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {txnDetail && (
+        <TxnDetail
+          txn={txnDetail}
+          categories={categories}
+          onClose={() => setTxnDetail(null)}
+          onUpdated={(u) => {
+            setTxnDetail(u);
+            load();
+          }}
+          onDeleted={() => {
+            setTxnDetail(null);
+            load();
+          }}
+        />
+      )}
+      {catForTxn && (
+        <QuickCategory
+          txn={catForTxn}
+          categories={categories}
+          onClose={() => setCatForTxn(null)}
+          onSaved={() => {
+            setCatForTxn(null);
+            load();
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function CategoryRow({
+  row,
+  total,
+  onClick,
+}: {
+  row: CategorySpend;
+  total: number;
+  onClick: () => void;
+}) {
+  const negative = row.amount < 0;
+  const pct = total > 0 ? Math.round((row.amount / total) * 100) : 0;
+  return (
+    <button
+      onClick={onClick}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        padding: '8px 0',
+        borderBottom: '1px solid var(--line)',
+        width: '100%',
+        textAlign: 'left',
+        minHeight: 48,
+      }}
+    >
+      <CategoryIcon icon={row.icon} color={row.color} size={34} />
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: 'block', fontSize: 15 }}>{row.name}</span>
+        <span className="muted" style={{ fontSize: 12 }}>
+          {negative ? 'refund' : `${Math.max(0, pct)}% of spend`}
+        </span>
+      </span>
+      {row.hasRefunds && (
+        <ArrowDownLeft size={14} className="muted" aria-label="Includes refunds" />
+      )}
+      <span
+        style={{
+          fontWeight: 600,
+          color: negative ? 'var(--good)' : undefined,
+        }}
+      >
+        {negative ? '+' : ''}
+        {money(Math.abs(row.amount))}
+      </span>
+      <ChevronRight size={16} className="muted" />
+    </button>
+  );
+}
+
+function TagRow({ row, total }: { row: TagSpend; total: number }) {
+  const negative = row.amount < 0;
+  const pct = total > 0 ? Math.round((row.amount / total) * 100) : 0;
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        padding: '8px 0',
+        borderBottom: '1px solid var(--line)',
+      }}
+    >
+      <CategoryIcon icon="tag" color="var(--muted)" size={34} />
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: 'block', fontSize: 15 }}>{row.tag}</span>
+        <span className="muted" style={{ fontSize: 12 }}>
+          {row.count} txn{row.count === 1 ? '' : 's'}
+          {!negative ? ` · ${Math.max(0, pct)}% of spend` : ''}
+        </span>
+      </span>
+      <span
+        style={{
+          fontWeight: 600,
+          color: negative ? 'var(--good)' : undefined,
+        }}
+      >
+        {negative ? '+' : ''}
+        {money(Math.abs(row.amount))}
+      </span>
+    </div>
+  );
+}
+
+function CardList<T>({
+  title,
+  rows,
+  renderRow,
+  limit = 3,
+}: {
+  title: string;
+  rows: T[];
+  renderRow: (row: T, index: number) => JSX.Element;
+  limit?: number;
+}) {
+  const [all, setAll] = useState(false);
+  const visible = all ? rows : rows.slice(0, limit);
+  return (
+    <div className="card" style={{ marginBottom: 12 }}>
+      <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>{title}</h2>
+      {visible.map(renderRow)}
+      {rows.length > limit && (
+        <button className="see-more" onClick={() => setAll((v) => !v)}>
+          {all ? 'Show less' : `See more (${rows.length - limit})`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function BudgetStatus({
+  budget,
+  onOpen,
+}: {
+  budget: BudgetsResponse;
+  onOpen?: () => void;
+}) {
+  const t = budget.totals;
+  const over = t.left != null && t.left < 0;
+  return (
+    <button
+      className="card"
+      onClick={onOpen}
+      style={{
+        display: 'block',
+        width: '100%',
+        textAlign: 'left',
+        marginBottom: 12,
+        padding: 16,
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'baseline',
+        }}
+      >
+        <span style={{ fontWeight: 600, fontSize: 15 }}>
+          {over ? 'You are over budget' : 'You are on track'}
+        </span>
+        {t.left != null && (
+          <span
+            style={{
+              fontSize: 20,
+              fontWeight: 700,
+              color: over ? 'var(--warn)' : 'var(--good)',
+            }}
+          >
+            {over
+              ? `${money(-t.left)} over`
+              : `${money(t.left)} left`}
+          </span>
+        )}
+      </div>
+      {t.limit > 0 && (
+        <>
+          <div
+            style={{
+              height: 8,
+              borderRadius: 4,
+              background: 'var(--bg)',
+              margin: '10px 0 6px',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                height: '100%',
+                width: `${Math.min(100, (t.budgetSpent / t.limit) * 100)}%`,
+                background: over ? 'var(--warn)' : 'var(--accent)',
+                borderRadius: 4,
+              }}
+            />
+          </div>
+          <div
+            className="muted"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              fontSize: 12,
+            }}
+          >
+            <span>{money(t.budgetSpent)} spent</span>
+            <span>{money(t.limit)} budget</span>
+          </div>
+        </>
+      )}
+      {t.left != null && budget.daysLeft > 0 && (
+        <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>
+          {t.left > 0
+            ? `$${Math.max(0, Math.round(t.left / 100 / budget.daysLeft))} a day for ${budget.daysLeft} days`
+            : 'Over budget this month. $0 a day left to plan.'}
+        </p>
+      )}
+    </button>
+  );
+}
+
+function UncategorizedRow({
+  txn,
+  category,
+  onPickCategory,
+  onOpen,
+}: {
+  txn: Transaction;
+  category?: Category;
+  onPickCategory: () => void;
+  onOpen: () => void;
+}) {
+  const [y, m, d] = txn.date.split('-').map(Number);
+  const dateLabel = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(
+    'en-US',
+    { month: 'short', day: 'numeric', timeZone: 'UTC' },
+  );
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 4,
+        padding: '4px 0',
+        minHeight: 48,
+      }}
+    >
+      <button
+        className="icon-btn"
+        aria-label="Pick a category"
+        onClick={onPickCategory}
+        style={{ padding: 4 }}
+      >
+        <CategoryIcon icon={category?.icon} color={category?.color} size={36} />
+      </button>
+      <button
+        onClick={onOpen}
+        style={{
+          flex: 1,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+          textAlign: 'left',
+          minWidth: 0,
+        }}
+      >
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <span
+            style={{
+              display: 'block',
+              fontSize: 15,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {txn.customName || txn.name}
+          </span>
+          <span className="muted" style={{ fontSize: 12 }}>
+            {dateLabel}
+          </span>
+        </span>
+        <span className="txn-amount">{money(txn.amount)}</span>
+      </button>
+    </div>
+  );
+}
+
+function QuickCategory({
+  txn,
+  categories,
+  onClose,
+  onSaved,
+}: {
+  txn: Transaction;
+  categories: Category[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [catId, setCatId] = useState(txn.categoryId);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const save = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      await updateTransaction(txn.id, { categoryId: catId });
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Sheet title="Categorize" onClose={onClose}>
+      <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+        {txn.customName || txn.name}
+      </p>
+      <CategoryPicker
+        categories={categories}
+        value={catId}
+        onChange={setCatId}
+      />
+      {error && <p className="error">{error}</p>}
+      <button className="btn" onClick={save} disabled={saving}>
+        {saving ? 'Saving…' : 'Save'}
+      </button>
+    </Sheet>
+  );
+}
