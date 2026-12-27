@@ -43,17 +43,10 @@ describe('api', () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it('CORS header only set for allowed origin', async () => {
-    process.env.ALLOWED_ORIGIN = 'https://grounded-money.github.io';
-    const allowed = await handler(
+  it('leaves CORS headers to the Lambda Function URL', async () => {
+    const res = await handler(
       event('GET', '/health', { origin: 'https://grounded-money.github.io' }),
     );
-    expect(allowed.headers['access-control-allow-origin']).toBe(
-      'https://grounded-money.github.io',
-    );
-    const denied = await handler(
-      event('GET', '/health', { origin: 'https://evil.example.com' }),
-    );
-    expect(denied.headers['access-control-allow-origin']).toBeUndefined();
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
   });
 });
