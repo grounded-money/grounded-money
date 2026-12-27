@@ -218,7 +218,7 @@ export function Bills() {
     const [y, m] = calMonth.split('-').map(Number);
     const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
     const first = new Date(Date.UTC(y, m - 1, 1));
-    const dow = (first.getUTCDay() + 6) % 7; // Monday = 0
+    const dow = first.getUTCDay(); // Sunday = 0
     const cells: (string | null)[] = [
       ...Array.from({ length: dow }, () => null),
       ...Array.from(
@@ -242,19 +242,21 @@ export function Bills() {
   // Payday view figures.
   const paydayInfo = useMemo(() => {
     if (!payday) return null;
-    const checking = accounts
-      .filter(
-        (a) =>
-          a.type === 'depository' &&
-          (a.subtype === 'checking' ||
-            !accounts.some(
-              (x) => x.type === 'depository' && x.subtype === 'checking',
-            )),
-      )
-      .reduce((t, a) => t + (a.current ?? 0), 0);
+    // Plaid account balances are dollars; bills are cents.
+    const checking =
+      accounts
+        .filter(
+          (a) =>
+            a.type === 'depository' &&
+            (a.subtype === 'checking' ||
+              !accounts.some(
+                (x) => x.type === 'depository' && x.subtype === 'checking',
+              )),
+        )
+        .reduce((t, a) => t + (a.current ?? 0) * 100, 0);
     const cards = accounts
       .filter((a) => a.type === 'credit')
-      .reduce((t, a) => t + (a.current ?? 0), 0);
+      .reduce((t, a) => t + (a.current ?? 0) * 100, 0);
     // Bills due before payday: occurrences in [today, payday.date).
     let dueCount = 0;
     let dueTotal = 0;
@@ -440,7 +442,7 @@ export function Bills() {
                   </button>
                 </div>
                 <div className="cal-month" role="grid">
-                  {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
+                  {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
                     <span key={i} className="cal-dow-head">
                       {d}
                     </span>
@@ -533,10 +535,6 @@ export function Bills() {
                       <dd>−{money(paydayInfo.cards)}</dd>
                     </div>
                   </dl>
-                  <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>
-                    Checking minus bills due before {txnDayLabel(payday.date).toLowerCase()}{' '}
-                    minus card balances.
-                  </p>
                   <button
                     className="see-more"
                     onClick={() => setPaydayEdit(true)}
