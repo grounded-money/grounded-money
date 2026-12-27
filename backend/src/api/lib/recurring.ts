@@ -454,6 +454,10 @@ export interface RecurringBill {
   monthlyAmount: number;
   yearlyAmount: number;
   priceChange: { from: number; to: number; diff: number } | null;
+  /** Set on card-payment streams: the card being paid and its balance. */
+  balancePayment?: boolean;
+  cardName?: string | null;
+  cardBalance?: number | null; // cents
 }
 
 export interface PaydayInfo {
@@ -483,6 +487,59 @@ interface RecRecord {
   balancePayment?: boolean;
 }
 
+interface CreditAccount {
+  id: string;
+  name: string;
+  /** Expected next payment in cents: statement balance, else current. */
+  expectedCents: number;
+  balanceCents: number | null;
+}
+
+/**
+ * Match a card-payment stream to the credit account it pays. Streams don't
+ * name the card, so we match the last payment amount against each card's
+ * expected payment (statement balance preferred, else current balance).
+ */
+function matchCardPayment(
+  paymentCents: number,
+  cards: CreditAccount[],
+): CreditAccount | null {
+  let best: CreditAccount | null = null;
+  let bestDiff = Infinity;
+  for (const c of cards) {
+    const diff = Math.abs(c.expectedCents - paymentCents);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = c;
+    }
+  }
+  if (!best) return null;
+  const tolerance = Math.max(3000, best.expectedCents * 0.15);
+  return bestDiff <= tolerance ? best : null;
+}
+
+function toRecurringBill(r: RecRecord, amount: number): RecurringBill {
+  const freq = r.frequency ?? 'unknown';
+  const avgDays = r.avgDays ?? null;
+  return {
+    id: r.id,
+    kind: 'outflow',
+    name: r.name ?? 'Recurring charge',
+    merchantName: r.merchantName ?? null,
+    amount,
+    frequency: freq,
+    avgDays,
+    anchorDay: r.anchorDay ?? null,
+    nextDate: r.nextDate as string,
+    estimated: r.estimated === true || amount === 0,
+    source: r.source === 'manual' ? ('manual' as const) : ('plaid' as const),
+    monthlyAmount: monthlyEquivalent(amount, freq, avgDays),
+    yearlyAmount: yearlyTotal(amount, freq, avgDays),
+    priceChange: priceIncrease(r.previousAmount, r.lastAmount),
+    balancePayment: r.balancePayment === true,
+  };
+}
+
 async function paydayDaySetting(): Promise<number | null> {
   const rec = await getItem(SETTINGS_PK, SETTINGS_SK);
   const v = rec?.paydayDay;
@@ -505,10 +562,11 @@ function nextDateForDay(day: number, floor: string): string {
 
 export async function listRecurring() {
   const today = todayNY();
-  const [records, items, paydayDay] = await Promise.all([
+  const [records, items, paydayDay, acctRows] = await Promise.all([
     queryAll(PLAID_PK),
     listItems(),
     paydayDaySetting(),
+    queryAll('ACCT'),
   ]);
   const unlinked = new Set(
     items.filter((i) => i.status === 'unlinked').map((i) => i.SK as string),
@@ -523,32 +581,52 @@ export async function listRecurring() {
       !(r.source === 'plaid' && r.itemId && unlinked.has(r.itemId)),
   );
 
-  // Streams that settle card/loan balances aren't bills — the balances
-  // themselves are tracked under debts/net worth.
-  const bills: RecurringBill[] = recs
-    .filter((r) => r.kind === 'outflow' && r.balancePayment !== true)
-    .map((r) => {
-      const freq = r.frequency ?? 'unknown';
-      const amount = r.amount ?? 0;
-      const avgDays = r.avgDays ?? null;
+  // Credit accounts for resolving what a card payment will actually be.
+  // Plaid balances are dollars; convert to cents. Expected payment prefers
+  // the statement balance (what autopay typically pays), else current.
+  const cards: CreditAccount[] = (acctRows as Record<string, unknown>[])
+    .filter(
+      (a) =>
+        a.type === 'credit' &&
+        a.hidden !== true &&
+        typeof a.SK === 'string',
+    )
+    .map((a) => {
+      const stmt = a.statementBalance as number | null | undefined;
+      const current = a.current as number | null | undefined;
+      const expected = stmt ?? current ?? null;
       return {
-        id: r.id,
-        kind: 'outflow' as const,
-        name: r.name ?? 'Recurring charge',
-        merchantName: r.merchantName ?? null,
-        amount,
-        frequency: freq,
-        avgDays,
-        anchorDay: r.anchorDay ?? null,
-        nextDate: r.nextDate as string,
-        estimated: r.estimated === true || amount === 0,
-        source: r.source === 'manual' ? ('manual' as const) : ('plaid' as const),
-        monthlyAmount: monthlyEquivalent(amount, freq, avgDays),
-        yearlyAmount: yearlyTotal(amount, freq, avgDays),
-        priceChange: priceIncrease(r.previousAmount, r.lastAmount),
+        id: a.SK as string,
+        name: String(
+          a.nickname ?? a.officialName ?? a.name ?? 'Credit card',
+        ),
+        expectedCents: expected != null ? Math.round(expected * 100) : 0,
+        balanceCents: current != null ? Math.round(current * 100) : null,
       };
     })
-    .sort((a, b) => a.nextDate.localeCompare(b.nextDate));
+    .filter((c) => c.expectedCents > 0);
+
+  const bills: RecurringBill[] = [];
+  const cardPayments: RecurringBill[] = [];
+  for (const r of recs) {
+    if (r.kind !== 'outflow') continue;
+    if (r.balancePayment === true) {
+      // Amount that will actually be paid: matched card's expected payment,
+      // else the stream's own last amount.
+      const matchKey = r.lastAmount ?? r.amount ?? 0;
+      const card = matchCardPayment(matchKey, cards);
+      const amount = card?.expectedCents ?? r.amount ?? 0;
+      cardPayments.push({
+        ...toRecurringBill(r, amount),
+        cardName: card?.name ?? null,
+        cardBalance: card?.balanceCents ?? null,
+      });
+    } else {
+      bills.push(toRecurringBill(r, r.amount ?? 0));
+    }
+  }
+  bills.sort((a, b) => a.nextDate.localeCompare(b.nextDate));
+  cardPayments.sort((a, b) => a.nextDate.localeCompare(b.nextDate));
 
   // Payday: soonest upcoming inflow stream, unless the user pinned a day.
   let payday: PaydayInfo | null = null;
@@ -595,11 +673,12 @@ export async function listRecurring() {
     }
   }
 
-  // Charges landing in the next 7 days (for the "Coming up" summary).
+  // Charges landing in the next 7 days (for the "Coming up" summary) —
+  // bills and card payments both count.
   const horizon = addDays(today, 7);
   let next7Count = 0;
   let next7Total = 0;
-  for (const b of bills) {
+  for (const b of [...bills, ...cardPayments]) {
     let d = b.nextDate;
     let guard = 0;
     while (d <= horizon && guard++ < 60) {
@@ -616,6 +695,7 @@ export async function listRecurring() {
     payday,
     paydayDay,
     bills,
+    cardPayments,
     next7: { count: next7Count, total: next7Total },
   };
 }

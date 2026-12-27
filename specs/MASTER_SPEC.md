@@ -90,9 +90,9 @@ Spending tab, donut, trends, frequent, largest, category detail, watch lists.
 
 ### 8. Bills
 Recurring detection, upcoming, all, calendar, payday view.
-- [ ] Add a manual monthly bill; it appears on the right calendar day.
-- [ ] Mark it not recurring; it goes away and stays away after Refresh.
-- [ ] Payday view remainder matches the figures it lists.
+- [x] Add a manual monthly bill; it appears on the right calendar day.
+- [x] Mark it not recurring; it goes away and stays away after Refresh.
+- [x] Payday view remainder matches the figures it lists.
 
 ### 9. Net worth
 Summary, assets, debts, manual items, Home card 2.

@@ -222,6 +222,33 @@ export async function refreshItemBalances(itemId: string) {
   await updateItem(ITEM_PK, itemId, { lastSync: now() });
 }
 
+/**
+ * Pull /liabilities/get for one item and store credit-card payment details
+ * (statement balance, minimum payment, next due date) on the ACCT records.
+ * Amounts stay in dollars, matching `current`.
+ */
+export async function refreshItemLiabilities(itemId: string) {
+  const accessToken = await getAccessToken(itemId);
+  if (!accessToken) return;
+  const api = await plaid();
+  const res = await api.liabilities.get({ access_token: accessToken });
+  const credit = new Map(
+    (res.liabilities?.credit ?? []).map((c) => [c.account_id, c] as const),
+  );
+  for (const a of res.accounts) {
+    const liab = credit.get(a.account_id);
+    if (!liab) continue;
+    await updateItem('ACCT', a.account_id, {
+      statementBalance: liab.last_statement_balance ?? null,
+      minimumPayment: liab.minimum_payment_amount ?? null,
+      nextPaymentDueDate: liab.next_payment_due_date ?? null,
+      lastPaymentAmount: liab.last_payment_amount ?? null,
+      lastPaymentDate: liab.last_payment_date ?? null,
+      liabilityUpdatedAt: now(),
+    });
+  }
+}
+
 export async function writeSnapshot() {
   const accounts = await listAccountsRaw();
   const date = todayNY();

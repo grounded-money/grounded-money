@@ -23,6 +23,9 @@ export interface RecurringBill {
   monthlyAmount: number;
   yearlyAmount: number;
   priceChange: { from: number; to: number; diff: number } | null;
+  balancePayment?: boolean;
+  cardName?: string | null;
+  cardBalance?: number | null; // cents
 }
 
 export interface PaydayInfo {
@@ -37,6 +40,7 @@ export interface RecurringResponse {
   payday: PaydayInfo | null;
   paydayDay: number | null;
   bills: RecurringBill[];
+  cardPayments: RecurringBill[];
   next7: { count: number; total: number };
 }
 

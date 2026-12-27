@@ -187,7 +187,13 @@ export function Bills() {
 
   const today = data?.today ?? todayNY();
   const bills = useMemo(() => data?.bills ?? [], [data]);
+  const cardPays = useMemo(() => data?.cardPayments ?? [], [data]);
   const payday = data?.payday ?? null;
+  // Bills + card payments, for calendar strips and coming-soon lists.
+  const allCharges = useMemo(
+    () => [...bills, ...cardPays],
+    [bills, cardPays],
+  );
 
   // Two-week strip: today through +13 days.
   const stripDays = useMemo(
@@ -196,8 +202,8 @@ export function Bills() {
   );
   const stripEnd = stripDays[stripDays.length - 1];
   const stripCharges = useMemo(
-    () => dayChargeMap(bills, today, stripEnd),
-    [bills, today, stripEnd],
+    () => dayChargeMap(allCharges, today, stripEnd),
+    [allCharges, today, stripEnd],
   );
   const paydayDates = useMemo(() => {
     const s = new Set<string>();
@@ -211,8 +217,8 @@ export function Bills() {
     const start = `${calMonth}-01`;
     const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
     const end = `${calMonth}-${String(dim).padStart(2, '0')}`;
-    return dayChargeMap(bills, start, end);
-  }, [bills, calMonth]);
+    return dayChargeMap(allCharges, start, end);
+  }, [allCharges, calMonth]);
 
   const monthGrid = useMemo(() => {
     const [y, m] = calMonth.split('-').map(Number);
@@ -254,27 +260,34 @@ export function Bills() {
               )),
         )
         .reduce((t, a) => t + (a.current ?? 0) * 100, 0);
-    const cards = accounts
-      .filter((a) => a.type === 'credit')
-      .reduce((t, a) => t + (a.current ?? 0) * 100, 0);
-    // Bills due before payday: occurrences in [today, payday.date).
+    // Card payments scheduled before payday — each stream's amount is
+    // already the expected payment (statement balance when available).
+    let cardPayCount = 0;
+    let cardPayTotal = 0;
     let dueCount = 0;
     let dueTotal = 0;
     if (payday.date > today) {
+      const windowEnd = shiftDate(payday.date, -1);
       for (const b of bills) {
-        const occ = occurrencesBetween(b, today, shiftDate(payday.date, -1));
+        const occ = occurrencesBetween(b, today, windowEnd);
         dueCount += occ.length;
         dueTotal += b.amount * occ.length;
+      }
+      for (const c of cardPays) {
+        const occ = occurrencesBetween(c, today, windowEnd);
+        cardPayCount += occ.length;
+        cardPayTotal += c.amount * occ.length;
       }
     }
     return {
       checking,
-      cards,
+      cardPayCount,
+      cardPayTotal,
       dueCount,
       dueTotal,
-      remainder: checking - dueTotal - cards,
+      remainder: checking - dueTotal - cardPayTotal,
     };
-  }, [payday, accounts, bills, today]);
+  }, [payday, accounts, bills, cardPays, today]);
 
   const dayItems = useMemo(() => {
     if (!daySheet) return null;
@@ -285,13 +298,17 @@ export function Bills() {
   }, [daySheet, monthCharges, stripCharges, paydayDates]);
 
   const comingSoon = useMemo(
-    () => [...bills].sort((a, b) => a.nextDate.localeCompare(b.nextDate)),
-    [bills],
+    () => [...allCharges].sort((a, b) => a.nextDate.localeCompare(b.nextDate)),
+    [allCharges],
   );
 
   const allBills = useMemo(
     () => [...bills].sort((a, b) => b.yearlyAmount - a.yearlyAmount),
     [bills],
+  );
+  const allCardPays = useMemo(
+    () => [...cardPays].sort((a, b) => b.yearlyAmount - a.yearlyAmount),
+    [cardPays],
   );
 
   const dismiss = async (b: RecurringBill) => {
@@ -533,10 +550,20 @@ export function Bills() {
                     </div>
                     <div>
                       <dt>
-                        Card balances
-                        <span className="muted"> · to pay off</span>
+                        Card payments
+                        <span className="muted">
+                          {' '}
+                          · {paydayInfo.cardPayCount}{' '}
+                          {paydayInfo.cardPayCount === 1
+                            ? 'payment'
+                            : 'payments'}
+                        </span>
                       </dt>
-                      <dd>−{money(paydayInfo.cards)}</dd>
+                      <dd>
+                        {paydayInfo.cardPayCount === 0
+                          ? '—'
+                          : `−${money(paydayInfo.cardPayTotal)}`}
+                      </dd>
                     </div>
                   </dl>
                   <button
@@ -587,49 +614,42 @@ export function Bills() {
       )}
 
       {data && tab === 'all' && (
-        <div className="card" style={{ marginBottom: 12, paddingBottom: 0 }}>
-          <h3 style={{ margin: '0 0 4px', fontSize: 16 }}>
-            All recurring · {allBills.length}
-          </h3>
-          {allBills.length === 0 && (
-            <p className="muted" style={{ fontSize: 13 }}>
-              Nothing recurring yet.
-            </p>
-          )}
-          {allBills.map((b) => (
-            <div className="bill-row bill-recurring-row" key={b.id}>
-              <Avatar name={b.name} />
-              <div className="bill-recurring-info">
-                <div className="bill-name bill-recurring-name">{b.name}</div>
-                <div className="muted bill-sub">
-                  {FREQ_LABELS[b.frequency]}
-                  {b.estimated ? ' · estimated' : ''}
-                  {' · next '}
-                  {txnDayLabel(b.nextDate)}
-                </div>
-                <div className="bill-recurring-financials">
-                  <span className="bill-amount">
-                    {b.estimated ? '~' : ''}
-                    {money(b.amount)}
-                  </span>
-                  <span className="muted bill-sub">
-                    {money(b.monthlyAmount)}/mo · {money(b.yearlyAmount)}/yr
-                  </span>
-                </div>
-                {b.priceChange && (
-                  <span className="bill-chip">Went up {money(b.priceChange.diff)}</span>
-                )}
-              </div>
-              <button
-                className="icon-btn"
-                aria-label={`Options for ${b.name}`}
-                onClick={() => setMenuBill(b)}
-              >
-                <MoreVertical size={18} />
-              </button>
+        <>
+          <div className="card" style={{ marginBottom: 12, paddingBottom: 0 }}>
+            <h3 style={{ margin: '0 0 4px', fontSize: 16 }}>
+              Bills · {allBills.length}
+            </h3>
+            {allBills.length === 0 && (
+              <p className="muted" style={{ fontSize: 13 }}>
+                No bills yet — tap + to add one, or sync your bank.
+              </p>
+            )}
+            {allBills.map((b) => (
+              <RecurringRow
+                key={b.id}
+                bill={b}
+                onMenu={() => setMenuBill(b)}
+              />
+            ))}
+          </div>
+          {allCardPays.length > 0 && (
+            <div className="card" style={{ marginBottom: 12, paddingBottom: 0 }}>
+              <h3 style={{ margin: '0 0 4px', fontSize: 16 }}>
+                Card payments · {allCardPays.length}
+              </h3>
+              <p className="muted" style={{ fontSize: 12, margin: '0 0 8px' }}>
+                Monthly autopays toward your card balances.
+              </p>
+              {allCardPays.map((b) => (
+                <RecurringRow
+                  key={b.id}
+                  bill={b}
+                  onMenu={() => setMenuBill(b)}
+                />
+              ))}
             </div>
-          ))}
-        </div>
+          )}
+        </>
       )}
 
       {/* Day detail sheet */}
@@ -655,10 +675,11 @@ export function Bills() {
                 setMenuBill(b);
               }}
             >
-              <Avatar name={b.name} />
+              <Avatar name={b.cardName ?? b.name} />
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="bill-name">{b.name}</div>
+                <div className="bill-name">{b.cardName ?? b.name}</div>
                 <div className="muted bill-sub">
+                  {b.balancePayment ? 'Card payment · ' : ''}
                   {FREQ_LABELS[b.frequency]}
                 </div>
               </div>
@@ -741,6 +762,52 @@ function Avatar({ name }: { name: string }) {
   return <span className="bill-avatar" aria-hidden>{initials(name)}</span>;
 }
 
+function RecurringRow({
+  bill,
+  onMenu,
+}: {
+  bill: RecurringBill;
+  onMenu: () => void;
+}) {
+  const title = bill.cardName ?? bill.name;
+  return (
+    <div className="bill-row bill-recurring-row">
+      <Avatar name={title} />
+      <div className="bill-recurring-info">
+        <div className="bill-name bill-recurring-name">{title}</div>
+        <div className="muted bill-sub">
+          {bill.balancePayment ? 'Card payment · ' : ''}
+          {FREQ_LABELS[bill.frequency]}
+          {bill.estimated ? ' · estimated' : ''}
+          {' · next '}
+          {txnDayLabel(bill.nextDate)}
+          {bill.cardBalance != null &&
+            ` · balance ${money(bill.cardBalance)}`}
+        </div>
+        <div className="bill-recurring-financials">
+          <span className="bill-amount">
+            {bill.estimated ? '~' : ''}
+            {money(bill.amount)}
+          </span>
+          <span className="muted bill-sub">
+            {money(bill.monthlyAmount)}/mo · {money(bill.yearlyAmount)}/yr
+          </span>
+        </div>
+        {bill.priceChange && (
+          <span className="bill-chip">Went up {money(bill.priceChange.diff)}</span>
+        )}
+      </div>
+      <button
+        className="icon-btn"
+        aria-label={`Options for ${title}`}
+        onClick={onMenu}
+      >
+        <MoreVertical size={18} />
+      </button>
+    </div>
+  );
+}
+
 function BillRow({
   bill,
   today,
@@ -751,12 +818,14 @@ function BillRow({
   onMenu: () => void;
 }) {
   const overdue = bill.nextDate < today;
+  const title = bill.cardName ?? bill.name;
   return (
     <div className="bill-row">
-      <Avatar name={bill.name} />
+      <Avatar name={title} />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div className="bill-name">{bill.name}</div>
+        <div className="bill-name">{title}</div>
         <div className="muted bill-sub">
+          {bill.balancePayment ? 'Card payment · ' : ''}
           {overdue ? 'Was due' : relativeLabel(bill.nextDate, today)}
           {bill.estimated ? ' · ~estimated' : ''}
         </div>

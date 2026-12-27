@@ -1,4 +1,9 @@
-import { listItems, refreshItemBalances, writeSnapshot } from './plaiddata.js';
+import {
+  listItems,
+  refreshItemBalances,
+  refreshItemLiabilities,
+  writeSnapshot,
+} from './plaiddata.js';
 import { syncItemTransactions, type SyncItemResult } from './transactions.js';
 import { syncItemRecurring } from './recurring.js';
 import { updateItem } from './db.js';
@@ -35,6 +40,13 @@ export async function syncAll(): Promise<SyncAllResult> {
     }
     try {
       await refreshItemBalances(itemId);
+      await refreshItemLiabilities(itemId).catch((e) => {
+        // Items without credit accounts are expected to fail.
+        if ((e as { body?: { error_code?: string } })?.body?.error_code === 'NO_LIABILITY_ACCOUNTS') return;
+        console.error(
+          `[sync] liabilities failed for ${itemId}: ${e instanceof Error ? e.message : e}`,
+        );
+      });
       results.push({ ...txn, ok: true });
     } catch (e) {
       results.push({
