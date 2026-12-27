@@ -693,9 +693,31 @@ const authedRoutes: Route[] = [
 export async function handler(
   event: APIGatewayProxyEventV2,
 ): Promise<JsonResult> {
+  const started = Date.now();
   const method = event.requestContext.http.method;
   const path = event.rawPath;
 
+  let result: JsonResult;
+  try {
+    result = await route(method, path, event);
+  } catch (e) {
+    // Never log bodies or tokens — path, method and error name only.
+    console.error(
+      `[api] ${method} ${path} threw ${e instanceof Error ? e.name : 'unknown'}: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    result = errors(500, ['Internal error'], event);
+  }
+  console.log(
+    `[api] ${method} ${path} -> ${result.statusCode} ${Date.now() - started}ms`,
+  );
+  return result;
+}
+
+async function route(
+  method: string,
+  path: string,
+  event: APIGatewayProxyEventV2,
+): Promise<JsonResult> {
   const publicMatch = match(method, path, publicRoutes);
   if (publicMatch) {
     return publicMatch.handler(event, { sub: '' }, {}, publicMatch.params);
