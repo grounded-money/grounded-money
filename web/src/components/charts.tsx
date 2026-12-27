@@ -99,11 +99,13 @@ export function BarChart({
   labels,
   colors,
   height = 96,
+  onSelect,
 }: {
   values: number[];
   labels?: string[];
   colors?: string[];
   height?: number;
+  onSelect?: (index: number) => void;
 }) {
   const max = Math.max(...values.map(Math.abs), 1);
   const W = 360;
@@ -117,8 +119,8 @@ export function BarChart({
       viewBox={`0 0 ${W} ${viewHeight}`}
       preserveAspectRatio="none"
       style={{ width: '100%', height: viewHeight, display: 'block' }}
-      role="img"
-      aria-label="Monthly totals"
+      role={onSelect ? 'group' : 'img'}
+      aria-label={onSelect ? 'Monthly totals — tap a month' : 'Monthly totals'}
     >
       {values.map((v, i) => {
         const h = Math.max(2, (Math.abs(v) / max) * H);
@@ -131,7 +133,28 @@ export function BarChart({
             ? dollars.toLocaleString()
             : `${(dollars / 1000).toFixed(1).replace(/\.0$/, '')}k`;
         return (
-          <g key={i}>
+          <g
+            key={i}
+            role={onSelect ? 'button' : undefined}
+            tabIndex={onSelect ? 0 : undefined}
+            aria-label={
+              onSelect
+                ? `Show transactions for ${labels?.[i] ?? `month ${i + 1}`}`
+                : undefined
+            }
+            onClick={onSelect ? () => onSelect(i) : undefined}
+            onKeyDown={
+              onSelect
+                ? (event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      onSelect(i);
+                    }
+                  }
+                : undefined
+            }
+            style={onSelect ? { cursor: 'pointer' } : undefined}
+          >
             <rect x={x} y={y} width={barW} height={h} rx={1.5} fill={color} />
             <text
               x={x + barW / 2}

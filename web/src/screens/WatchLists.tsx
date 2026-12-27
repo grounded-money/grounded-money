@@ -10,7 +10,7 @@ import {
 import { getCategories } from '../api/transactions';
 import { CategoryIcon } from '../components/CategoryIcon';
 import { CategoryPicker } from '../components/CategoryPicker';
-import { SparkBars } from '../components/charts';
+import { BarChart } from '../components/charts';
 import { Sheet } from '../components/Sheet';
 import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
@@ -156,7 +156,7 @@ export function WatchLists({ onBack }: { onBack?: () => void }) {
               <Trash2 size={18} />
             </button>
           </div>
-          <SparkBars
+          <BarChart
             values={w.series.map((s) => s.amount)}
             labels={w.series.map((s) => monthLabel(s.month))}
             onSelect={(i) => openMonth(w, i)}
@@ -197,7 +197,7 @@ export function WatchLists({ onBack }: { onBack?: () => void }) {
           ) : monthSheet.txns.length === 0 ? (
             <p className="muted">No matching transactions this month.</p>
           ) : (
-            <div className="card txn-list" style={{ padding: 0 }}>
+            <div className="card txn-list">
               {monthSheet.txns.map((t) => (
                 <TxnRow
                   key={t.id}
