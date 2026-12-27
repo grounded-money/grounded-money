@@ -1,4 +1,8 @@
-import { allTxnRows, todayNY } from './transactions.js';
+import {
+  todayNY,
+  txnMonths,
+  txnRowsForMonths,
+} from './transactions.js';
 import { listCategories, CategoryError, type Category } from './categories.js';
 import { getBudgets } from './budgets.js';
 import { queryAll } from './db.js';
@@ -523,13 +527,29 @@ export async function getSpending(
       : 'month';
   const includeBills = includeBillsParam !== '0' && includeBillsParam !== 'false';
   const today = todayNY();
+  const periods = buildPeriods(range, today);
 
-  const [rows, cats] = await Promise.all([allTxnRows(), listCategories()]);
+  // Only read the month partitions the picker can show (plus the 6 months
+  // trends look back over, which the earliest period already covers).
+  // Trends look back 6 months even when the picker shows less.
+  const lastMonth = monthKey(today);
+  const trendFloor = shiftMonthKey(lastMonth, -5);
+  const firstMonth =
+    monthKey(periods[0].start) < trendFloor
+      ? monthKey(periods[0].start)
+      : trendFloor;
+  const neededMonths: string[] = [];
+  for (let m = firstMonth; m <= lastMonth; m = shiftMonthKey(m, 1)) {
+    neededMonths.push(m);
+  }
+
+  const [rows, cats] = await Promise.all([
+    txnRowsForMonths(neededMonths),
+    listCategories(),
+  ]);
   const catList = cats as unknown as Category[];
   const txns = rows as unknown as TxnLike[];
   const catGroup = new Map(catList.map((c) => [c.id, c.group] as const));
-
-  const periods = buildPeriods(range, today);
   const period =
     periods.find((p) => p.key === periodParam) ??
     periods[periods.length - 1];
@@ -592,8 +612,8 @@ const MONTHS_OF_HISTORY = 12;
  * category is on a watch list.
  */
 export async function getCategoryDetail(id: string) {
-  const [rows, cats, watchRows, budget] = await Promise.all([
-    allTxnRows(),
+  const [months0, cats, watchRows, budget] = await Promise.all([
+    txnMonths(),
     listCategories(),
     queryAll('WATCH').catch(() => []),
     getBudgets(todayNY().slice(0, 7)).catch(() => null),
@@ -602,6 +622,7 @@ export async function getCategoryDetail(id: string) {
   const cat = catList.find((c) => c.id === id);
   if (!cat) throw new CategoryError('Category not found');
 
+  const rows = await txnRowsForMonths(months0);
   const txns = rows as unknown as TxnLike[];
   const today = todayNY();
   const curMonth = monthKey(today);

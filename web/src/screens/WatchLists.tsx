@@ -22,6 +22,7 @@ export function WatchLists({ onBack }: { onBack?: () => void }) {
   const [adding, setAdding] = useState(false);
 
   const load = useCallback(async () => {
+    setItems(null); // show the loading state while refetching
     try {
       const res = await getWatchlists();
       setItems(res.watchlists);

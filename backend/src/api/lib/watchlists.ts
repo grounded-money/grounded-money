@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { deleteItem, getItem, putItem, queryAll } from './db.js';
-import { allTxnRows, monthOf, todayNY } from './transactions.js';
-import { listCategories, type Category } from './categories.js';
 import { monthKey, partsOf, txnSpendAmount } from './spending.js';
+import { todayNY, txnRowsForMonths } from './transactions.js';
+import { listCategories, type Category } from './categories.js';
 
 export class WatchError extends Error {}
 
@@ -54,18 +54,11 @@ function matchesWatch(
 const SERIES_MONTHS = 6;
 
 export async function listWatchlists() {
-  const [records, rows, cats] = await Promise.all([
-    listRecords(),
-    allTxnRows(),
-    listCategories(),
-  ]);
-  const catList = cats as unknown as Category[];
-  const catGroup = new Map(catList.map((c) => [c.id, c.group] as const));
-  const txns = rows as unknown as Record<string, unknown>[];
   const today = todayNY();
   const curMonth = monthKey(today);
 
-  // Series covers the last 6 calendar months including the current one.
+  // Series covers the last 6 calendar months including the current one —
+  // only those partitions need to be read.
   const seriesMonths: string[] = [];
   for (let i = SERIES_MONTHS - 1; i >= 0; i--) {
     const [y, m] = curMonth.split('-').map(Number);
@@ -75,11 +68,20 @@ export async function listWatchlists() {
     );
   }
 
+  const [records, rows, cats] = await Promise.all([
+    listRecords(),
+    txnRowsForMonths(seriesMonths),
+    listCategories(),
+  ]);
+  const catList = cats as unknown as Category[];
+  const catGroup = new Map(catList.map((c) => [c.id, c.group] as const));
+  const txns = rows as unknown as Record<string, unknown>[];
+
   return records.map((w) => {
     const byMonth = new Map<string, number>(seriesMonths.map((m) => [m, 0]));
     let thisMonth = 0;
     for (const t of txns) {
-      const mk = monthOf(t.date as string);
+      const mk = monthKey(t.date as string);
       if (!byMonth.has(mk)) continue;
       const amt = matchesWatch(w, t, catGroup);
       if (amt === 0) continue;

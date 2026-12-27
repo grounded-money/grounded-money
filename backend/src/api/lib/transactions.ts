@@ -190,6 +190,63 @@ export async function noteTxnMonths(months: Iterable<string>) {
   );
 }
 
+/** Months that have transaction data, via the TXNIDX index (scan-backfill fallback). */
+export async function txnMonths(): Promise<string[]> {
+  const idx = await getItem(MONTHS_PK, MONTHS_SK);
+  const raw = idx?.months as unknown;
+  if (raw) {
+    return raw instanceof Set
+      ? [...raw]
+      : Array.isArray(raw)
+        ? raw.map(String)
+        : [];
+  }
+  const all = await scanAll();
+  const rows = all.filter(
+    (r) => typeof r.PK === 'string' && r.PK.startsWith(TXN_PK_PREFIX),
+  );
+  const months = [...new Set(rows.map((r) => String(r.PK).slice(4)))];
+  if (months.length > 0) await noteTxnMonths(months);
+  return months;
+}
+
+/**
+ * Fields the UI and all spend aggregations need. Omitting bookkeeping fields
+ * (userEdited, csvHashes, timestamps, plaidCategory, pendingTransactionId)
+ * roughly halves item size, which matters when reading many partitions.
+ */
+export const SLIM_TXN_FIELDS = [
+  'id',
+  'date',
+  'month',
+  'accountId',
+  'amount',
+  'name',
+  'customName',
+  'merchantName',
+  'description',
+  'categoryId',
+  'note',
+  'tags',
+  'ignore',
+  'taxDeductible',
+  'reviewed',
+  'pending',
+  'source',
+  'splits',
+];
+
+/** Read only the given month partitions, optionally projecting slim fields. */
+export async function txnRowsForMonths(
+  months: string[],
+  fields: string[] = SLIM_TXN_FIELDS,
+) {
+  const pages = await Promise.all(
+    months.map((m) => queryAll(txnPK(m), fields)),
+  );
+  return pages.flat() as Record<string, unknown>[];
+}
+
 /**
  * Every transaction row across all month partitions. Uses the month index;
  * on first run after deploy (index absent) it scans once and backfills it.
