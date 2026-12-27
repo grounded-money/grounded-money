@@ -84,9 +84,9 @@ Deploy `prod`. Link real banks first (check the count: the limit is 10), then im
 
 ### 7. Spending insights
 Spending tab, donut, trends, frequent, largest, category detail, watch lists.
-- [ ] Donut total equals the sum of the categories when none is negative.
-- [ ] Turn "Include bills" off; the total drops by the bills amount.
-- [ ] Credit card payments appear in no spending total.
+- [x] Donut total equals the sum of the categories when none is negative.
+- [x] Turn "Include bills" off; the total drops by the bills amount.
+- [x] Credit card payments appear in no spending total.
 
 ### 8. Bills
 Recurring detection, upcoming, all, calendar, payday view.

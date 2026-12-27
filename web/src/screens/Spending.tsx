@@ -175,6 +175,12 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
         ))}
       </div>
 
+      {loading && data && !billUpdating && (
+        <div style={{ margin: '-4px 0 8px' }}>
+          <UpdatingIndicator label={`Loading ${range}…`} />
+        </div>
+      )}
+
       {data && (
         <div
           ref={periodPickerRef}
@@ -651,7 +657,7 @@ function CategoryRow({
   );
 }
 
-function UpdatingIndicator() {
+function UpdatingIndicator({ label = 'Updating' }: { label?: string }) {
   return (
     <span
       className="muted"
@@ -665,7 +671,7 @@ function UpdatingIndicator() {
       }}
     >
       <RefreshCw size={13} style={{ animation: 'spin 1s linear infinite' }} />
-      Updating
+      {label}
     </span>
   );
 }
