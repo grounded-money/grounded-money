@@ -466,6 +466,17 @@
   font-weight: 600;
 }
 
+.bills-view-selector {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(248px, 58vw);
+  flex: none;
+}
+.bills-view-selector button {
+  min-width: 0;
+  width: 100%;
+}
+
 .switch-row {
   display: flex;
   align-items: center;
@@ -740,6 +751,29 @@
 .bill-row:last-child {
   border-bottom: none;
 }
+.bill-recurring-row {
+  align-items: flex-start;
+  gap: 10px;
+}
+.bill-recurring-info {
+  flex: 1;
+  min-width: 0;
+}
+.bill-recurring-name {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+  line-height: 1.25;
+}
+.bill-recurring-financials {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 2px;
+  margin-top: 2px;
+}
 .bill-row-btn {
   width: 100%;
   background: none;
@@ -816,10 +850,11 @@
   background: var(--accent);
   color: #10201c;
 }
-.cal-today .cal-dow,
 .cal-today .cal-dots i {
-  color: #10201c;
   background: #10201c;
+}
+.cal-today .cal-dow {
+  color: #10201c;
 }
 .cal-dow {
   font-size: 10;

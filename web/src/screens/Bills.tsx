@@ -315,7 +315,11 @@ export function Bills() {
         }}
       >
         <h2 style={{ margin: 0, fontSize: 18, flex: 1 }}>Bills</h2>
-        <div className="segmented" role="tablist" aria-label="Bills view">
+        <div
+          className="segmented bills-view-selector"
+          role="tablist"
+          aria-label="Bills view"
+        >
           <button
             role="tab"
             aria-selected={tab === 'upcoming'}
@@ -559,25 +563,26 @@ export function Bills() {
               ))}
           </div>
 
-          {/* Coming soon */}
-          <div className="card" style={{ marginBottom: 12, paddingBottom: 0 }}>
-            <h3 style={{ margin: '0 0 4px', fontSize: 16 }}>Coming soon</h3>
-            {comingSoon.length === 0 ? (
-              <p className="muted" style={{ fontSize: 13 }}>
-                No recurring bills yet. Tap + to add one, or sync your bank
-                accounts to detect them automatically.
-              </p>
-            ) : paydayView ? null : (
-              comingSoon.map((b) => (
-                <BillRow
-                  key={b.id}
-                  bill={b}
-                  today={today}
-                  onMenu={() => setMenuBill(b)}
-                />
-              ))
-            )}
-          </div>
+          {!paydayView && (
+            <div className="card" style={{ marginBottom: 12, paddingBottom: 0 }}>
+              <h3 style={{ margin: '0 0 4px', fontSize: 16 }}>Coming soon</h3>
+              {comingSoon.length === 0 ? (
+                <p className="muted" style={{ fontSize: 13 }}>
+                  No recurring bills yet. Tap + to add one, or sync your bank
+                  accounts to detect them automatically.
+                </p>
+              ) : (
+                comingSoon.map((b) => (
+                  <BillRow
+                    key={b.id}
+                    bill={b}
+                    today={today}
+                    onMenu={() => setMenuBill(b)}
+                  />
+                ))
+              )}
+            </div>
+          )}
         </>
       )}
 
@@ -592,28 +597,28 @@ export function Bills() {
             </p>
           )}
           {allBills.map((b) => (
-            <div className="bill-row" key={b.id}>
+            <div className="bill-row bill-recurring-row" key={b.id}>
               <Avatar name={b.name} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="bill-name">{b.name}</div>
+              <div className="bill-recurring-info">
+                <div className="bill-name bill-recurring-name">{b.name}</div>
                 <div className="muted bill-sub">
                   {FREQ_LABELS[b.frequency]}
                   {b.estimated ? ' · estimated' : ''}
                   {' · next '}
                   {txnDayLabel(b.nextDate)}
                 </div>
+                <div className="bill-recurring-financials">
+                  <span className="bill-amount">
+                    {b.estimated ? '~' : ''}
+                    {money(b.amount)}
+                  </span>
+                  <span className="muted bill-sub">
+                    {money(b.monthlyAmount)}/mo · {money(b.yearlyAmount)}/yr
+                  </span>
+                </div>
                 {b.priceChange && (
                   <span className="bill-chip">Went up {money(b.priceChange.diff)}</span>
                 )}
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <div className="bill-amount">
-                  {b.estimated ? '~' : ''}
-                  {money(b.amount)}
-                </div>
-                <div className="muted bill-sub">
-                  {money(b.monthlyAmount)}/mo · {money(b.yearlyAmount)}/yr
-                </div>
               </div>
               <button
                 className="icon-btn"
