@@ -18,6 +18,13 @@ import { formatMoney, monthLabel } from '../utils/format';
 import type { Category, Transaction } from '../types';
 
 const money = (cents: number) => formatMoney(cents, { cents: true });
+const monthAbbrev = (month: string) => {
+  const [year, monthNumber] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, monthNumber - 1, 1)).toLocaleDateString(
+    'en-US',
+    { month: 'short', timeZone: 'UTC' },
+  );
+};
 
 export function WatchLists({ onBack }: { onBack?: () => void }) {
   const [items, setItems] = useState<WatchlistItem[] | null>(null);
@@ -158,27 +165,15 @@ export function WatchLists({ onBack }: { onBack?: () => void }) {
           </div>
           <BarChart
             values={w.series.map((s) => s.amount)}
-            labels={w.series.map((s) => monthLabel(s.month))}
+            labels={w.series.map((s) => monthAbbrev(s.month))}
             onSelect={(i) => openMonth(w, i)}
           />
-          <div
-            className="muted"
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              fontSize: 12,
-              marginTop: 6,
-            }}
-          >
-            <span>6 months ago</span>
-            <span>This month {money(w.thisMonth)}</span>
-          </div>
           <div
             style={{
               display: 'flex',
               justifyContent: 'space-between',
               fontSize: 13,
-              marginTop: 4,
+              marginTop: 6,
             }}
           >
             <span className="muted">Monthly average</span>
