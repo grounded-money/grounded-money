@@ -790,7 +790,7 @@ function RecurringRow({
             {money(bill.amount)}
           </span>
           <span className="muted bill-sub">
-            {money(bill.monthlyAmount)}/mo · {money(bill.yearlyAmount)}/yr
+            {money(bill.yearlyAmount)}/yr
           </span>
         </div>
         {bill.priceChange && (

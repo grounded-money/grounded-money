@@ -490,15 +490,17 @@ interface RecRecord {
 interface CreditAccount {
   id: string;
   name: string;
-  /** Expected next payment in cents: statement balance, else current. */
+  /** Expected next payment in cents: unpaid statement balance, else current. */
   expectedCents: number;
+  /** Last statement balance in cents — what autopay actually paid last time. */
+  stmtCents: number | null;
   balanceCents: number | null;
 }
 
 /**
  * Match a card-payment stream to the credit account it pays. Streams don't
  * name the card, so we match the last payment amount against each card's
- * expected payment (statement balance preferred, else current balance).
+ * statement balance (or expected payment when no statement data exists).
  */
 function matchCardPayment(
   paymentCents: number,
@@ -507,7 +509,8 @@ function matchCardPayment(
   let best: CreditAccount | null = null;
   let bestDiff = Infinity;
   for (const c of cards) {
-    const diff = Math.abs(c.expectedCents - paymentCents);
+    const targets = [c.expectedCents, c.stmtCents ?? c.expectedCents];
+    const diff = Math.min(...targets.map((t) => Math.abs(t - paymentCents)));
     if (diff < bestDiff) {
       bestDiff = diff;
       best = c;
@@ -583,7 +586,9 @@ export async function listRecurring() {
 
   // Credit accounts for resolving what a card payment will actually be.
   // Plaid balances are dollars; convert to cents. Expected payment prefers
-  // the statement balance (what autopay typically pays), else current.
+  // the statement balance — but only while that statement is unpaid. If the
+  // last payment already covered it (allowing small residuals), the next
+  // autopay pays new spending, so the current balance is the better estimate.
   const cards: CreditAccount[] = (acctRows as Record<string, unknown>[])
     .filter(
       (a) =>
@@ -594,13 +599,17 @@ export async function listRecurring() {
     .map((a) => {
       const stmt = a.statementBalance as number | null | undefined;
       const current = a.current as number | null | undefined;
-      const expected = stmt ?? current ?? null;
+      const lastPay = a.lastPaymentAmount as number | null | undefined;
+      const stmtPaid =
+        stmt != null && lastPay != null && lastPay >= stmt * 0.9;
+      const expected = stmtPaid ? current : (stmt ?? current ?? null);
       return {
         id: a.SK as string,
         name: String(
           a.nickname ?? a.officialName ?? a.name ?? 'Credit card',
         ),
         expectedCents: expected != null ? Math.round(expected * 100) : 0,
+        stmtCents: stmt != null ? Math.round(stmt * 100) : null,
         balanceCents: current != null ? Math.round(current * 100) : null,
       };
     })
