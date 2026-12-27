@@ -1,0 +1,765 @@
+import { randomBytes } from 'node:crypto';
+import { plaid } from './plaid.js';
+import { getAccessToken, listItems } from './plaiddata.js';
+import { categoryIdForPfc, listCategories } from './categories.js';
+import { getItem, putItem, queryAll, updateItem } from './db.js';
+import { todayNY, txnSK } from './transactions.js';
+
+/**
+ * Recurring bills and paydays.
+ *
+ * Storage: PK 'RECUR', SK = record id. Plaid streams are keyed
+ * `plaid:{stream_id}`; manual bills `m-{ts}-{rand}`. User edits live in
+ * `amount`/`nextDate`/`name` with `userEdited` marking which fields the user
+ * owns — sync refreshes the plaid* shadow fields and only recomputes the
+ * effective fields the user hasn't touched. `dismissed` ("not recurring")
+ * persists across syncs and refreshes.
+ */
+
+export type RecFrequency =
+  | 'weekly'
+  | 'biweekly'
+  | 'semimonthly'
+  | 'monthly'
+  | 'yearly'
+  | 'unknown';
+
+export type RecKind = 'outflow' | 'inflow';
+
+export class RecError extends Error {}
+
+const PLAID_PK = 'RECUR';
+const SETTINGS_PK = 'SETTINGS';
+const SETTINGS_SK = 'main';
+
+const FREQ_MAP: Record<string, RecFrequency> = {
+  WEEKLY: 'weekly',
+  BIWEEKLY: 'biweekly',
+  SEMI_MONTHLY: 'semimonthly',
+  MONTHLY: 'monthly',
+  ANNUALLY: 'yearly',
+};
+
+export const REC_FREQUENCIES: RecFrequency[] = [
+  'weekly',
+  'biweekly',
+  'semimonthly',
+  'monthly',
+  'yearly',
+];
+
+export const FREQ_LABELS: Record<RecFrequency, string> = {
+  weekly: 'Weekly',
+  biweekly: 'Every 2 weeks',
+  semimonthly: 'Twice a month',
+  monthly: 'Monthly',
+  yearly: 'Yearly',
+  unknown: 'Recurring',
+};
+
+function parseDate(d: string) {
+  const [y, m, dd] = d.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, dd));
+}
+
+function fmtDate(dt: Date) {
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+
+function addDays(d: string, n: number) {
+  const dt = parseDate(d);
+  dt.setUTCDate(dt.getUTCDate() + n);
+  return fmtDate(dt);
+}
+
+/**
+ * Advance a date by one frequency step. `anchorDay` preserves the original
+ * day-of-month for monthly/yearly bills so Jan 31 -> Feb 28 -> Mar 31 rather
+ * than drifting to the 28th forever.
+ */
+export function stepDate(
+  date: string,
+  freq: RecFrequency,
+  avgDays?: number | null,
+  anchorDay?: number | null,
+): string {
+  const dt = parseDate(date);
+  const dom = anchorDay ?? dt.getUTCDate();
+  switch (freq) {
+    case 'weekly':
+      return addDays(date, 7);
+    case 'biweekly':
+      return addDays(date, 14);
+    case 'semimonthly':
+      return addDays(date, 15);
+    case 'yearly': {
+      const y = dt.getUTCFullYear() + 1;
+      const m = dt.getUTCMonth();
+      const dim = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+      return `${y}-${String(m + 1).padStart(2, '0')}-${String(Math.min(dom, dim)).padStart(2, '0')}`;
+    }
+    case 'monthly': {
+      const total = dt.getUTCFullYear() * 12 + dt.getUTCMonth() + 1;
+      const ny = Math.floor(total / 12);
+      const nm = (total % 12) + 1;
+      const dim = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+      return `${ny}-${String(nm).padStart(2, '0')}-${String(Math.min(dom, dim)).padStart(2, '0')}`;
+    }
+    case 'unknown':
+    default: {
+      const days = avgDays && avgDays > 0 ? Math.round(avgDays) : 30;
+      return addDays(date, days);
+    }
+  }
+}
+
+/** First occurrence on or after `floor`. */
+export function rollForward(
+  date: string,
+  freq: RecFrequency,
+  avgDays: number | null | undefined,
+  floor: string,
+  anchorDay?: number | null,
+): string {
+  let d = date;
+  let guard = 0;
+  while (d < floor && guard++ < 400) {
+    d = stepDate(d, freq, avgDays, anchorDay);
+  }
+  return d;
+}
+
+/** Average days between charges, for display and unknown-frequency stepping. */
+export function avgDaysFor(freq: RecFrequency, avgDays?: number | null) {
+  if (avgDays && avgDays > 0) return avgDays;
+  switch (freq) {
+    case 'weekly':
+      return 7;
+    case 'biweekly':
+      return 14;
+    case 'semimonthly':
+      return 15.25;
+    case 'monthly':
+      return 30.44;
+    case 'yearly':
+      return 365.25;
+    default:
+      return 30.44;
+  }
+}
+
+/** Cents per month / per year equivalents for the All list. */
+export function monthlyEquivalent(
+  amountCents: number,
+  freq: RecFrequency,
+  avgDays?: number | null,
+) {
+  switch (freq) {
+    case 'weekly':
+      return Math.round((amountCents * 52) / 12);
+    case 'biweekly':
+      return Math.round((amountCents * 26) / 12);
+    case 'semimonthly':
+      return amountCents * 2;
+    case 'yearly':
+      return Math.round(amountCents / 12);
+    case 'unknown': {
+      const days = avgDaysFor(freq, avgDays);
+      return Math.round((amountCents * 30.44) / days);
+    }
+    case 'monthly':
+    default:
+      return amountCents;
+  }
+}
+
+export function yearlyTotal(
+  amountCents: number,
+  freq: RecFrequency,
+  avgDays?: number | null,
+) {
+  switch (freq) {
+    case 'weekly':
+      return amountCents * 52;
+    case 'biweekly':
+      return amountCents * 26;
+    case 'semimonthly':
+      return amountCents * 24;
+    case 'yearly':
+      return amountCents;
+    case 'unknown': {
+      const days = avgDaysFor(freq, avgDays);
+      return Math.round((amountCents * 365.25) / days);
+    }
+    case 'monthly':
+    default:
+      return amountCents * 12;
+  }
+}
+
+/** A price increase is a newest charge at least $0.50 above the previous. */
+export function priceIncrease(
+  previousCents: number | null | undefined,
+  lastCents: number | null | undefined,
+) {
+  if (previousCents == null || lastCents == null) return null;
+  const diff = lastCents - previousCents;
+  return diff >= 50 ? { from: previousCents, to: lastCents, diff } : null;
+}
+
+// ---------- plaid stream sync ----------
+
+interface PlaidStream {
+  stream_id: string;
+  account_id?: string;
+  description?: string;
+  merchant_name?: string | null;
+  frequency?: string;
+  average_days_apart?: number;
+  predicted_next_date?: string | null;
+  last_date?: string;
+  first_date?: string;
+  is_active?: boolean;
+  status?: string;
+  personal_finance_category_primary?: string;
+  personal_finance_category?: { primary?: string | null } | null;
+  transaction_ids?: string[];
+  last_amount?: { amount?: number | null } | null;
+  average_amount?: { amount?: number | null } | null;
+}
+
+function streamAmount(stream: PlaidStream): number | null {
+  const a = stream.last_amount?.amount ?? stream.average_amount?.amount;
+  // Plaid reports outflows positive and inflows negative; store magnitude.
+  return typeof a === 'number' && Number.isFinite(a)
+    ? Math.round(Math.abs(a) * 100)
+    : null;
+}
+
+function streamPfc(stream: PlaidStream): string | null {
+  return (
+    stream.personal_finance_category_primary ??
+    stream.personal_finance_category?.primary ??
+    null
+  );
+}
+
+/** Skip streams that are really transfers/card payments to ourselves. */
+function keepStream(stream: PlaidStream, excludedCatIds: Set<string>): boolean {
+  const pfc = streamPfc(stream);
+  if (!pfc) return true;
+  return !excludedCatIds.has(categoryIdForPfc(pfc));
+}
+
+async function txnInfoById(
+  id: string,
+): Promise<{ amount: number; categoryId: string | null } | null> {
+  const ptr = await getItem(`TID#${id}`, '-');
+  if (!ptr?.month || !ptr?.date) return null;
+  const rec = await getItem(`TXN#${ptr.month}`, txnSK(ptr.date as string, id));
+  if (!rec || typeof rec.amount !== 'number') return null;
+  return {
+    amount: rec.amount as number,
+    categoryId: typeof rec.categoryId === 'string' ? rec.categoryId : null,
+  };
+}
+
+/**
+ * Pull /transactions/recurring/get for one item and upsert RECUR records.
+ * Streams missing from the response are marked inactive; user edits and
+ * dismissals always win.
+ */
+export async function syncItemRecurring(itemId: string) {
+  const accessToken = await getAccessToken(itemId);
+  if (!accessToken) return { ok: false as const, error: 'Connection not found' };
+  const api = await plaid();
+  const [res, cats] = await Promise.all([
+    api.transactions.getRecurring({ access_token: accessToken }),
+    listCategories(),
+  ]);
+  const excludedCatIds = new Set(
+    (cats as { id: string; group: string }[])
+      .filter((c) => c.group === 'excluded')
+      .map((c) => c.id),
+  );
+  const catGroup = new Map(
+    (cats as { id: string; group: string }[]).map((c) => [c.id, c.group] as const),
+  );
+
+  const today = todayNY();
+  const seen = new Set<string>();
+  const upserts: Promise<void>[] = [];
+
+  const streams: { kind: RecKind; s: PlaidStream }[] = [
+    ...(res.outflow_streams ?? []).map((s) => ({
+      kind: 'outflow' as const,
+      s: s as unknown as PlaidStream,
+    })),
+    ...(res.inflow_streams ?? []).map((s) => ({
+      kind: 'inflow' as const,
+      s: s as unknown as PlaidStream,
+    })),
+  ];
+
+  for (const { kind, s } of streams) {
+    if (!s.stream_id || !keepStream(s, excludedCatIds)) continue;
+    seen.add(s.stream_id);
+    const id = `plaid:${s.stream_id}`;
+    const freq: RecFrequency = FREQ_MAP[s.frequency ?? ''] ?? 'unknown';
+    const avgDays =
+      typeof s.average_days_apart === 'number' ? s.average_days_apart : null;
+    const plaidAmount = streamAmount(s);
+    const lastDate = s.last_date ?? s.first_date ?? today;
+    const name =
+      (s.merchant_name ?? '').trim() ||
+      (s.description ?? '').trim() ||
+      'Recurring charge';
+    const active = s.is_active !== false && s.status !== 'TOMBSTONED';
+
+    upserts.push(
+      (async () => {
+        const existing = (await getItem(PLAID_PK, id)) as
+          | Record<string, unknown>
+          | undefined;
+        const anchorDay =
+          (typeof existing?.anchorDay === 'number'
+            ? (existing.anchorDay as number)
+            : null) ?? Number(lastDate.slice(8, 10));
+        const plaidNextDate = rollForward(
+          s.predicted_next_date ??
+            stepDate(lastDate, freq, avgDays, anchorDay),
+          freq,
+          avgDays,
+          today,
+          anchorDay,
+        );
+        const userEdited = new Set<string>(
+          (existing?.userEdited as string[] | undefined) ?? [],
+        );
+        const amount = userEdited.has('amount')
+          ? (existing?.amount as number)
+          : (plaidAmount ?? (existing?.amount as number | undefined) ?? 0);
+        const nextDate = userEdited.has('nextDate')
+          ? (existing?.nextDate as string)
+          : plaidNextDate;
+        const recName = userEdited.has('name')
+          ? (existing?.name as string)
+          : name;
+
+        // Price change: newest vs previous charge amounts. The newest
+        // transaction's category also tells us whether this stream settles a
+        // card/loan balance (excluded group) rather than being a bill.
+        let lastAmount = existing?.lastAmount as number | null | undefined;
+        let previousAmount = existing?.previousAmount as
+          | number
+          | null
+          | undefined;
+        let balancePayment = existing?.balancePayment === true;
+        const txnIds = (s.transaction_ids ?? []).slice(-2);
+        if (txnIds.length > 0) {
+          const infos = await Promise.all(txnIds.map((tid) => txnInfoById(tid)));
+          const newest = infos[infos.length - 1];
+          const prev = infos.length === 2 ? infos[0] : null;
+          if (newest?.amount !== null && newest?.amount !== undefined) {
+            lastAmount = Math.abs(newest.amount);
+            previousAmount =
+              prev?.amount !== null && prev?.amount !== undefined
+                ? Math.abs(prev.amount)
+                : null;
+          }
+          if (newest?.categoryId) {
+            balancePayment = catGroup.get(newest.categoryId) === 'excluded';
+          }
+        }
+
+        await putItem({
+          PK: PLAID_PK,
+          SK: id,
+          id,
+          kind,
+          name: recName,
+          merchantName: s.merchant_name ?? null,
+          description: s.description ?? null,
+          accountId: s.account_id ?? null,
+          itemId,
+          frequency: freq,
+          avgDays,
+          amount,
+          plaidAmount,
+          nextDate,
+          plaidNextDate,
+          estimated: !s.predicted_next_date,
+          active,
+          dismissed: existing?.dismissed === true,
+          source: 'plaid',
+          userEdited: [...userEdited],
+          lastAmount: lastAmount ?? null,
+          previousAmount: previousAmount ?? null,
+          balancePayment,
+          anchorDay,
+          lastDate,
+          transactionCount: s.transaction_ids?.length ?? null,
+          createdAt: existing?.createdAt ?? new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
+
+        // Tag recent transactions with this stream so rows can show the
+        // recurring marker. Bounded to the newest few ids per stream.
+        for (const tid of (s.transaction_ids ?? []).slice(-6)) {
+          const ptr = await getItem(`TID#${tid}`, '-');
+          if (!ptr?.month || !ptr?.date) continue;
+          const pk = `TXN#${ptr.month}`;
+          const sk = txnSK(ptr.date as string, tid);
+          const txn = await getItem(pk, sk);
+          if (txn && txn.recurringId !== id) {
+            await updateItem(pk, sk, { recurringId: id });
+          }
+        }
+      })(),
+    );
+  }
+
+  // Streams that vanished from the response are no longer active.
+  const existing = (await queryAll(PLAID_PK)) as Record<string, unknown>[];
+  for (const rec of existing) {
+    if (rec.source !== 'plaid' || rec.itemId !== itemId) continue;
+    const streamId = String(rec.id).replace(/^plaid:/, '');
+    if (!seen.has(streamId) && rec.active !== false) {
+      upserts.push(
+        updateItem(PLAID_PK, rec.id as string, { active: false }).then(
+          () => undefined,
+        ),
+      );
+    }
+  }
+
+  await Promise.all(upserts);
+  return { ok: true as const, streams: seen.size };
+}
+
+// ---------- reads ----------
+
+export interface RecurringBill {
+  id: string;
+  kind: RecKind;
+  name: string;
+  merchantName: string | null;
+  amount: number; // cents
+  frequency: RecFrequency;
+  avgDays: number | null;
+  anchorDay: number | null;
+  nextDate: string;
+  estimated: boolean;
+  source: 'plaid' | 'manual';
+  monthlyAmount: number;
+  yearlyAmount: number;
+  priceChange: { from: number; to: number; diff: number } | null;
+}
+
+export interface PaydayInfo {
+  date: string;
+  amount: number | null;
+  name: string | null;
+  overridden: boolean;
+}
+
+interface RecRecord {
+  id: string;
+  kind?: RecKind;
+  name?: string;
+  merchantName?: string | null;
+  amount?: number;
+  frequency?: RecFrequency;
+  avgDays?: number | null;
+  nextDate?: string;
+  estimated?: boolean;
+  source?: string;
+  active?: boolean;
+  dismissed?: boolean;
+  itemId?: string | null;
+  lastAmount?: number | null;
+  previousAmount?: number | null;
+  anchorDay?: number | null;
+  balancePayment?: boolean;
+}
+
+async function paydayDaySetting(): Promise<number | null> {
+  const rec = await getItem(SETTINGS_PK, SETTINGS_SK);
+  const v = rec?.paydayDay;
+  return typeof v === 'number' && v >= 1 && v <= 31 ? v : null;
+}
+
+/** Next date falling on `day` of month (clamped), on/after floor. */
+function nextDateForDay(day: number, floor: string): string {
+  const [y, m] = floor.split('-').map(Number);
+  for (let i = 0; i < 14; i++) {
+    const total = y * 12 + (m - 1) + i;
+    const yy = Math.floor((total - 1) / 12);
+    const mm = ((total - 1) % 12) + 1;
+    const dim = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+    const d = `${yy}-${String(mm).padStart(2, '0')}-${String(Math.min(day, dim)).padStart(2, '0')}`;
+    if (d >= floor) return d;
+  }
+  return floor;
+}
+
+export async function listRecurring() {
+  const today = todayNY();
+  const [records, items, paydayDay] = await Promise.all([
+    queryAll(PLAID_PK),
+    listItems(),
+    paydayDaySetting(),
+  ]);
+  const unlinked = new Set(
+    items.filter((i) => i.status === 'unlinked').map((i) => i.SK as string),
+  );
+
+  const recs = (records as unknown as RecRecord[]).filter(
+    (r) =>
+      r.dismissed !== true &&
+      r.active !== false &&
+      typeof r.nextDate === 'string' &&
+      // Hide plaid streams whose bank connection was removed.
+      !(r.source === 'plaid' && r.itemId && unlinked.has(r.itemId)),
+  );
+
+  // Streams that settle card/loan balances aren't bills — the balances
+  // themselves are tracked under debts/net worth.
+  const bills: RecurringBill[] = recs
+    .filter((r) => r.kind === 'outflow' && r.balancePayment !== true)
+    .map((r) => {
+      const freq = r.frequency ?? 'unknown';
+      const amount = r.amount ?? 0;
+      const avgDays = r.avgDays ?? null;
+      return {
+        id: r.id,
+        kind: 'outflow' as const,
+        name: r.name ?? 'Recurring charge',
+        merchantName: r.merchantName ?? null,
+        amount,
+        frequency: freq,
+        avgDays,
+        anchorDay: r.anchorDay ?? null,
+        nextDate: r.nextDate as string,
+        estimated: r.estimated === true || amount === 0,
+        source: r.source === 'manual' ? ('manual' as const) : ('plaid' as const),
+        monthlyAmount: monthlyEquivalent(amount, freq, avgDays),
+        yearlyAmount: yearlyTotal(amount, freq, avgDays),
+        priceChange: priceIncrease(r.previousAmount, r.lastAmount),
+      };
+    })
+    .sort((a, b) => a.nextDate.localeCompare(b.nextDate));
+
+  // Payday: soonest upcoming inflow stream, unless the user pinned a day.
+  let payday: PaydayInfo | null = null;
+  if (paydayDay != null) {
+    const inflows = recs.filter((r) => r.kind === 'inflow');
+    const typical =
+      inflows
+        .filter((r) => (r.amount ?? 0) >= 1000)
+        .sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0))[0]?.amount ?? null;
+    payday = {
+      date: nextDateForDay(paydayDay, today),
+      amount: typical,
+      name: 'Payday',
+      overridden: true,
+    };
+  } else {
+    // Payday = the largest recurring deposit (paychecks dwarf interest and
+    // small transfers). Require at least $10 to keep noise out.
+    const inflows = recs
+      .filter((r) => r.kind === 'inflow' && (r.amount ?? 0) >= 1000)
+      .map((r) => ({
+        r,
+        date: rollForward(
+          r.nextDate as string,
+          r.frequency ?? 'unknown',
+          r.avgDays ?? null,
+          today,
+          r.anchorDay ?? null,
+        ),
+      }))
+      .sort(
+        (a, b) =>
+          (b.r.amount ?? 0) - (a.r.amount ?? 0) ||
+          a.date.localeCompare(b.date),
+      );
+    const first = inflows[0];
+    if (first) {
+      payday = {
+        date: first.date,
+        amount: first.r.amount ?? null,
+        name: first.r.name ?? null,
+        overridden: false,
+      };
+    }
+  }
+
+  // Charges landing in the next 7 days (for the "Coming up" summary).
+  const horizon = addDays(today, 7);
+  let next7Count = 0;
+  let next7Total = 0;
+  for (const b of bills) {
+    let d = b.nextDate;
+    let guard = 0;
+    while (d <= horizon && guard++ < 60) {
+      if (d >= today) {
+        next7Count++;
+        next7Total += b.amount;
+      }
+      d = stepDate(d, b.frequency, b.avgDays, b.anchorDay);
+    }
+  }
+
+  return {
+    today,
+    payday,
+    paydayDay,
+    bills,
+    next7: { count: next7Count, total: next7Total },
+  };
+}
+
+// ---------- manual bills ----------
+
+export async function createRecurring(body: Record<string, unknown>) {
+  const name = String(body.name ?? '').trim();
+  if (!name) throw new RecError('name is required');
+  const freq = String(body.frequency ?? 'monthly') as RecFrequency;
+  if (!REC_FREQUENCIES.includes(freq)) {
+    throw new RecError('frequency must be weekly, biweekly, semimonthly, monthly or yearly');
+  }
+  const amountCents =
+    typeof body.amountCents === 'number'
+      ? Math.round(body.amountCents)
+      : typeof body.amount === 'number'
+        ? Math.round(body.amount * 100)
+        : NaN;
+  if (!Number.isFinite(amountCents) || amountCents <= 0) {
+    throw new RecError('amount must be a positive number');
+  }
+  const date =
+    typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date)
+      ? body.date
+      : todayNY();
+  const id = `m-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
+  const rec = {
+    PK: PLAID_PK,
+    SK: id,
+    id,
+    kind: 'outflow',
+    name,
+    merchantName: name,
+    amount: amountCents,
+    frequency: freq,
+    avgDays: avgDaysFor(freq, null),
+    anchorDay: Number(date.slice(8, 10)),
+    nextDate: date,
+    estimated: false,
+    active: true,
+    dismissed: false,
+    source: 'manual',
+    userEdited: [],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  await putItem(rec);
+  const { PK: _p, SK: _s, ...rest } = rec;
+  return rest;
+}
+
+const EDITABLE_REC = ['name', 'amount', 'frequency', 'nextDate'] as const;
+
+export async function updateRecurring(id: string, body: Record<string, unknown>) {
+  const rec = (await getItem(PLAID_PK, id)) as Record<string, unknown> | undefined;
+  if (!rec) throw new RecError('Bill not found');
+
+  const userEdited = new Set<string>(
+    (rec.userEdited as string[] | undefined) ?? [],
+  );
+
+  if (body.dismissed !== undefined) {
+    rec.dismissed = body.dismissed === true;
+    rec.updatedAt = new Date().toISOString();
+    await putItem(rec);
+    return { ok: true, dismissed: rec.dismissed };
+  }
+
+  if (body.name !== undefined) {
+    const v = String(body.name ?? '').trim();
+    if (!v) throw new RecError('name cannot be empty');
+    rec.name = v;
+    userEdited.add('name');
+  }
+  if (body.amount !== undefined || body.amountCents !== undefined) {
+    const cents =
+      typeof body.amountCents === 'number'
+        ? Math.round(body.amountCents)
+        : typeof body.amount === 'number'
+          ? Math.round(body.amount * 100)
+          : NaN;
+    if (!Number.isFinite(cents) || cents <= 0) {
+      throw new RecError('amount must be a positive number');
+    }
+    rec.amount = cents;
+    userEdited.add('amount');
+  }
+  if (body.frequency !== undefined) {
+    const f = String(body.frequency) as RecFrequency;
+    if (!REC_FREQUENCIES.includes(f)) {
+      throw new RecError('invalid frequency');
+    }
+    rec.frequency = f;
+    rec.avgDays = avgDaysFor(f, (rec.avgDays as number | null) ?? null);
+    userEdited.add('frequency');
+  }
+  if (body.nextDate !== undefined) {
+    const d = String(body.nextDate ?? '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      throw new RecError('nextDate must be YYYY-MM-DD');
+    }
+    rec.nextDate = d;
+    rec.anchorDay = Number(d.slice(8, 10));
+    userEdited.add('nextDate');
+  }
+
+  rec.userEdited = [...userEdited];
+  rec.updatedAt = new Date().toISOString();
+  await putItem(rec);
+  return { ok: true };
+}
+
+// ---------- settings (payday override) ----------
+
+export async function getSettings() {
+  const rec = (await getItem(SETTINGS_PK, SETTINGS_SK)) ?? {};
+  return {
+    budgetWarningThresholds: [90, 100],
+    weeklySummaryEnabled: true,
+    paydayDay: typeof rec.paydayDay === 'number' ? rec.paydayDay : null,
+  };
+}
+
+export async function putSettings(body: Record<string, unknown>) {
+  const updates: Record<string, unknown> = {};
+  if (body.paydayDay !== undefined) {
+    const v = body.paydayDay;
+    if (v === null) {
+      updates.paydayDay = null;
+    } else {
+      const n = Math.round(Number(v));
+      if (!Number.isFinite(n) || n < 1 || n > 31) {
+        throw new RecError('paydayDay must be 1-31 or null');
+      }
+      updates.paydayDay = n;
+    }
+  }
+  if (Object.keys(updates).length > 0) {
+    await updateItem(SETTINGS_PK, SETTINGS_SK, {
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+  return getSettings();
+}
+

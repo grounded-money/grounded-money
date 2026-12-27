@@ -56,6 +56,14 @@ import {
   listWatchlists,
   WatchError,
 } from './lib/watchlists.js';
+import {
+  createRecurring,
+  getSettings,
+  listRecurring,
+  putSettings,
+  RecError,
+  updateRecurring,
+} from './lib/recurring.js';
 
 type Auth = { sub: string; email?: string };
 type Params = Record<string, string>;
@@ -151,11 +159,52 @@ const authedRoutes: Route[] = [
   {
     method: 'GET',
     pattern: compile('/settings'),
-    handler: async () =>
-      ok({
-        budgetWarningThresholds: [90, 100],
-        weeklySummaryEnabled: true,
-      }),
+    handler: async () => ok(await getSettings()),
+  },
+  {
+    method: 'PATCH',
+    pattern: compile('/settings'),
+    handler: async (_e, _a, body) => {
+      try {
+        return ok(await putSettings(body));
+      } catch (e) {
+        if (e instanceof RecError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'GET',
+    pattern: compile('/recurring'),
+    handler: async () => ok(await listRecurring()),
+  },
+  {
+    method: 'POST',
+    pattern: compile('/recurring'),
+    handler: async (_e, _a, body) => {
+      try {
+        return ok(await createRecurring(body));
+      } catch (e) {
+        if (e instanceof RecError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'PATCH',
+    pattern: compile('/recurring/{id}'),
+    handler: async (_e, _a, body, params) => {
+      try {
+        return ok(await updateRecurring(params.id, body));
+      } catch (e) {
+        if (e instanceof RecError) {
+          return errors(e.message === 'Bill not found' ? 404 : 400, [
+            e.message,
+          ]);
+        }
+        throw e;
+      }
+    },
   },
 
   {

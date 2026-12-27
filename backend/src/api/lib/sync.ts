@@ -1,5 +1,6 @@
 import { listItems, refreshItemBalances, writeSnapshot } from './plaiddata.js';
 import { syncItemTransactions, type SyncItemResult } from './transactions.js';
+import { syncItemRecurring } from './recurring.js';
 import { updateItem } from './db.js';
 
 export interface SyncAllResult {
@@ -22,6 +23,15 @@ export async function syncAll(): Promise<SyncAllResult> {
     if (!txn.ok) {
       results.push(txn);
       continue;
+    }
+    // Recurring streams refresh alongside transactions; a failure here must
+    // not fail the transaction sync.
+    try {
+      await syncItemRecurring(itemId);
+    } catch (e) {
+      console.error(
+        `[sync] recurring failed for ${itemId}: ${e instanceof Error ? e.message : e}`,
+      );
     }
     try {
       await refreshItemBalances(itemId);

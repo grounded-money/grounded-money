@@ -727,3 +727,214 @@
   font-weight: 600;
   cursor: pointer;
 }
+
+/* ---- Bills tab ---- */
+.bill-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.bill-row:last-child {
+  border-bottom: none;
+}
+.bill-row-btn {
+  width: 100%;
+  background: none;
+  border-left: none;
+  border-right: none;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+.bill-avatar {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 20%, var(--surface));
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 14;
+}
+.bill-name {
+  font-size: 15;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bill-sub {
+  font-size: 12;
+}
+.bill-amount {
+  font-size: 15;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.bill-chip {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--warn) 18%, var(--surface));
+  color: var(--warn);
+  font-size: 11;
+  font-weight: 600;
+}
+
+.cal-strip {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin-top: 10px;
+}
+.cal-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 2px 5px;
+  min-height: 52px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+.cal-cell:hover {
+  background: var(--line);
+}
+.cal-today {
+  background: var(--accent);
+  color: #10201c;
+}
+.cal-today .cal-dow,
+.cal-today .cal-dots i {
+  color: #10201c;
+  background: #10201c;
+}
+.cal-dow {
+  font-size: 10;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.cal-num {
+  font-size: 14;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cal-dots {
+  display: flex;
+  gap: 2px;
+  min-height: 6px;
+}
+.cal-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  display: inline-block;
+}
+.cal-more {
+  background: var(--muted) !important;
+}
+.cal-pay {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  font-size: 9;
+  font-weight: 700;
+  color: var(--good);
+}
+.cal-month {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+.cal-dow-head {
+  text-align: center;
+  font-size: 11;
+  color: var(--muted);
+  padding: 4px 0;
+}
+.cal-month-cell {
+  min-height: 44px;
+  padding: 4px 2px;
+}
+
+.payday-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--good) 10%, var(--surface));
+  color: var(--good);
+  margin-bottom: 10px;
+}
+.payday-hero > div {
+  color: var(--text);
+}
+.payday-rows {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.payday-rows > div {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14;
+}
+.payday-rows dt {
+  color: var(--muted);
+}
+.payday-rows dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.payday-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  color: var(--good);
+  font-weight: 600;
+}
+
+.menu-list {
+  display: flex;
+  flex-direction: column;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 4px;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font-size: 15;
+  text-align: left;
+  cursor: pointer;
+}
+.menu-item:last-child {
+  border-bottom: none;
+}
+.menu-item:hover {
+  color: var(--accent);
+}
+.menu-danger {
+  color: var(--warn);
+}

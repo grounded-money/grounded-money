@@ -1,0 +1,89 @@
+import { api } from './client';
+
+export type RecFrequency =
+  | 'weekly'
+  | 'biweekly'
+  | 'semimonthly'
+  | 'monthly'
+  | 'yearly'
+  | 'unknown';
+
+export interface RecurringBill {
+  id: string;
+  kind: 'outflow' | 'inflow';
+  name: string;
+  merchantName: string | null;
+  amount: number; // cents
+  frequency: RecFrequency;
+  avgDays: number | null;
+  anchorDay: number | null;
+  nextDate: string; // YYYY-MM-DD
+  estimated: boolean;
+  source: 'plaid' | 'manual';
+  monthlyAmount: number;
+  yearlyAmount: number;
+  priceChange: { from: number; to: number; diff: number } | null;
+}
+
+export interface PaydayInfo {
+  date: string;
+  amount: number | null;
+  name: string | null;
+  overridden: boolean;
+}
+
+export interface RecurringResponse {
+  today: string;
+  payday: PaydayInfo | null;
+  paydayDay: number | null;
+  bills: RecurringBill[];
+  next7: { count: number; total: number };
+}
+
+export interface SettingsResponse {
+  budgetWarningThresholds: number[];
+  weeklySummaryEnabled: boolean;
+  paydayDay: number | null;
+}
+
+export function getRecurring() {
+  return api<RecurringResponse>('/recurring');
+}
+
+export function createRecurring(body: {
+  name: string;
+  amount?: number; // dollars
+  amountCents?: number;
+  frequency?: RecFrequency;
+  date?: string;
+}) {
+  return api<Record<string, unknown>>('/recurring', {
+    method: 'POST',
+    body,
+  });
+}
+
+export function updateRecurring(
+  id: string,
+  body: {
+    name?: string;
+    amount?: number;
+    amountCents?: number;
+    frequency?: RecFrequency;
+    nextDate?: string;
+    dismissed?: boolean;
+  },
+) {
+  return api<{ ok: boolean }>(`/recurring/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body,
+  });
+}
+
+export function getSettings() {
+  return api<SettingsResponse>('/settings');
+}
+
+export function updateSettings(body: { paydayDay?: number | null }) {
+  return api<SettingsResponse>('/settings', { method: 'PATCH', body });
+}

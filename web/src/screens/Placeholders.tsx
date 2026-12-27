@@ -6,21 +6,6 @@ import { ImportExport } from './ImportExport';
 import { Budgets } from './Budgets';
 import { WatchLists } from './WatchLists';
 
-function Placeholder({ title }: { title: string }) {
-  return (
-    <section aria-label={title}>
-      <div className="card">
-        <h2 style={{ marginTop: 0 }}>{title}</h2>
-        <p className="muted">This screen arrives in a later slice.</p>
-      </div>
-    </section>
-  );
-}
-
-export function Bills() {
-  return <Placeholder title="Bills" />;
-}
-
 export type MoreView =
   | 'menu'
   | 'linked'

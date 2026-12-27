@@ -5,6 +5,7 @@ import type {
 import { json } from './lib/http.js';
 import { verifyPlaidWebhook } from './lib/plaidwebhook.js';
 import { syncItemTransactions } from './lib/transactions.js';
+import { syncItemRecurring } from './lib/recurring.js';
 import { markItemStatus } from './lib/sync.js';
 
 const SYNC_CODES = new Set([
@@ -46,9 +47,15 @@ export async function handler(
     return json(200, { ok: true });
   }
 
+  if (type === 'TRANSACTIONS' && code === 'RECURRING_TRANSACTIONS_UPDATE') {
+    await syncItemRecurring(itemId).catch(() => {});
+    return json(200, { ok: true });
+  }
+
   if (type === 'TRANSACTIONS' && code && SYNC_CODES.has(code)) {
     const res = await syncItemTransactions(itemId);
     if (!res.ok) return json(500, { errors: [res.error ?? 'sync failed'] });
+    await syncItemRecurring(itemId).catch(() => {});
     return json(200, { ok: true });
   }
 
