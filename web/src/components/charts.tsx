@@ -158,25 +158,59 @@ export function BarChart({
   );
 }
 
-/** Tiny bar strip for watch-list sparklines. */
-export function SparkBars({ values, color = 'var(--accent)' }: { values: number[]; color?: string }) {
+/** Tiny bar strip for watch-list sparklines. Tappable when onSelect given. */
+export function SparkBars({
+  values,
+  color = 'var(--accent)',
+  onSelect,
+}: {
+  values: number[];
+  color?: string;
+  onSelect?: (index: number) => void;
+}) {
   const max = Math.max(...values.map(Math.abs), 1);
   return (
     <div
       style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 28 }}
-      aria-hidden
+      role={onSelect ? 'group' : undefined}
+      aria-label={onSelect ? 'Monthly totals — tap a month' : undefined}
     >
-      {values.map((v, i) => (
-        <div
-          key={i}
-          style={{
-            flex: 1,
-            height: `${Math.max(6, (Math.abs(v) / max) * 100)}%`,
-            background: v === 0 ? 'var(--line)' : color,
-            borderRadius: 2,
-          }}
-        />
-      ))}
+      {values.map((v, i) => {
+        const bar = (
+          <div
+            style={{
+              flex: 1,
+              height: `${Math.max(6, (Math.abs(v) / max) * 100)}%`,
+              background: v === 0 ? 'var(--line)' : color,
+              borderRadius: 2,
+            }}
+          />
+        );
+        return onSelect ? (
+          <button
+            key={i}
+            type="button"
+            onClick={() => onSelect(i)}
+            aria-label={`Show transactions for month ${i + 1}`}
+            style={{
+              flex: 1,
+              display: 'flex',
+              alignItems: 'flex-end',
+              background: 'none',
+              border: 'none',
+              padding: 0,
+              cursor: 'pointer',
+              minHeight: 28,
+            }}
+          >
+            {bar}
+          </button>
+        ) : (
+          <div key={i} style={{ flex: 1, display: 'flex', alignItems: 'flex-end' }}>
+            {bar}
+          </div>
+        );
+      })}
     </div>
   );
 }

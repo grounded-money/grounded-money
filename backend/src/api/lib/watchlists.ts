@@ -30,24 +30,32 @@ function merchantHaystack(t: Record<string, unknown>) {
     .join('\n');
 }
 
+/** Whether a transaction matches a watch, regardless of spend amount. */
+function watchMatches(
+  w: WatchRecord,
+  t: Record<string, unknown>,
+): boolean {
+  if ((t.ignore as string | undefined) === 'everything') return false;
+  if (w.type === 'category') {
+    const typed = t as unknown as Parameters<typeof txnSpendAmount>[0];
+    return partsOf(typed).some((p) => p.categoryId === w.value);
+  }
+  return merchantHaystack(t).includes(w.value.toLowerCase());
+}
+
 function matchesWatch(
   w: WatchRecord,
   t: Record<string, unknown>,
   catGroup: Map<string, Category['group']>,
 ): number {
   // Returns the transaction's in-scope spend when it matches, else 0.
-  if ((t.ignore as string | undefined) === 'everything') return 0;
+  if (!watchMatches(w, t)) return 0;
   const typed = t as unknown as Parameters<typeof txnSpendAmount>[0];
   if (w.type === 'category') {
-    const parts = partsOf(typed);
-    const hit = parts.some((p) => p.categoryId === w.value);
-    if (!hit) return 0;
-    return parts
+    return partsOf(typed)
       .filter((p) => p.categoryId === w.value)
       .reduce((s, p) => s + p.amount, 0);
   }
-  const needle = w.value.toLowerCase();
-  if (!merchantHaystack(t).includes(needle)) return 0;
   return txnSpendAmount(typed, catGroup, true);
 }
 
@@ -135,6 +143,27 @@ export async function createWatchlist(body: Record<string, unknown>) {
   await putItem(rec as unknown as Record<string, unknown>);
   const { PK: _p, SK: _s, ...rest } = rec;
   return rest;
+}
+
+/** Transactions matching a watch within one month (YYYY-MM). */
+export async function watchlistTransactions(id: string, month: string) {
+  const rec = await getItem('WATCH', id);
+  if (!rec || String(rec.SK).startsWith('#')) {
+    throw new WatchError('Watch list not found');
+  }
+  if (!/^\d{4}-\d{2}$/.test(month)) {
+    throw new WatchError('month must be YYYY-MM');
+  }
+  const w = rec as unknown as WatchRecord;
+  const rows = await txnRowsForMonths([month]);
+  const txns = (rows as unknown as Record<string, unknown>[])
+    .filter((t) => watchMatches(w, t))
+    .sort((a, b) => String(b.SK).localeCompare(String(a.SK)))
+    .map((r) => {
+      const { PK: _p, SK: _s, ...rest } = r;
+      return rest;
+    });
+  return { transactions: txns, total: txns.length };
 }
 
 export async function deleteWatchlist(id: string) {

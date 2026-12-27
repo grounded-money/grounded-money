@@ -153,6 +153,21 @@ export function TxnDetail({
           </div>
 
           <div className="field">
+            <label htmlFor="txn-date">Date</label>
+            <input
+              id="txn-date"
+              type="date"
+              value={txn.date}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (/^\d{4}-\d{2}-\d{2}$/.test(v) && v !== txn.date) {
+                  patch({ date: v });
+                }
+              }}
+            />
+          </div>
+
+          <div className="field">
             <label htmlFor="txn-rename">Rename</label>
             <input
               id="txn-rename"

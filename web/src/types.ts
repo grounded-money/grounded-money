@@ -109,6 +109,7 @@ export interface TransactionsResponse {
 
 export interface TransactionPatch {
   name?: string;
+  date?: string; // YYYY-MM-DD
   categoryId?: string;
   note?: string | null;
   tags?: string[];

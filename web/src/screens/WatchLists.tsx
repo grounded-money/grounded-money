@@ -3,6 +3,7 @@ import { ChevronLeft, Plus, Trash2 } from 'lucide-react';
 import {
   createWatchlist,
   deleteWatchlist,
+  getWatchlistTransactions,
   getWatchlists,
   type WatchlistItem,
 } from '../api/spending';
@@ -11,15 +12,24 @@ import { CategoryIcon } from '../components/CategoryIcon';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { SparkBars } from '../components/charts';
 import { Sheet } from '../components/Sheet';
-import { formatMoney } from '../utils/format';
-import type { Category } from '../types';
+import { TxnDetail } from '../components/TxnDetail';
+import { TxnRow } from '../components/TxnRow';
+import { formatMoney, monthLabel } from '../utils/format';
+import type { Category, Transaction } from '../types';
 
 const money = (cents: number) => formatMoney(cents, { cents: true });
 
 export function WatchLists({ onBack }: { onBack?: () => void }) {
   const [items, setItems] = useState<WatchlistItem[] | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
+  const [monthSheet, setMonthSheet] = useState<{
+    watch: WatchlistItem;
+    month: string;
+    txns: Transaction[] | null;
+  } | null>(null);
+  const [detail, setDetail] = useState<Transaction | null>(null);
 
   const load = useCallback(async () => {
     setItems(null); // show the loading state while refetching
@@ -34,7 +44,31 @@ export function WatchLists({ onBack }: { onBack?: () => void }) {
 
   useEffect(() => {
     load();
+    getCategories()
+      .then((c) => setCategories(c.categories))
+      .catch(() => {});
   }, [load]);
+
+  const openMonth = (w: WatchlistItem, index: number) => {
+    const month = w.series[index]?.month;
+    if (!month) return;
+    setMonthSheet({ watch: w, month, txns: null });
+    getWatchlistTransactions(w.id, month)
+      .then((r) =>
+        setMonthSheet((cur) =>
+          cur && cur.watch.id === w.id && cur.month === month
+            ? { ...cur, txns: r.transactions }
+            : cur,
+        ),
+      )
+      .catch(() =>
+        setMonthSheet((cur) =>
+          cur && cur.watch.id === w.id && cur.month === month
+            ? { ...cur, txns: [] }
+            : cur,
+        ),
+      );
+  };
 
   const remove = async (id: string) => {
     try {
@@ -122,7 +156,10 @@ export function WatchLists({ onBack }: { onBack?: () => void }) {
               <Trash2 size={18} />
             </button>
           </div>
-          <SparkBars values={w.series.map((s) => s.amount)} />
+          <SparkBars
+            values={w.series.map((s) => s.amount)}
+            onSelect={(i) => openMonth(w, i)}
+          />
           <div
             className="muted"
             style={{
@@ -148,6 +185,65 @@ export function WatchLists({ onBack }: { onBack?: () => void }) {
           </div>
         </div>
       ))}
+
+      {monthSheet && (
+        <Sheet
+          title={`${monthSheet.watch.label} · ${monthLabel(monthSheet.month)}`}
+          onClose={() => setMonthSheet(null)}
+        >
+          {monthSheet.txns === null ? (
+            <p className="muted">Loading…</p>
+          ) : monthSheet.txns.length === 0 ? (
+            <p className="muted">No matching transactions this month.</p>
+          ) : (
+            <div className="card txn-list" style={{ padding: 0 }}>
+              {monthSheet.txns.map((t) => (
+                <TxnRow
+                  key={t.id}
+                  txn={t}
+                  category={categories.find((c) => c.id === t.categoryId)}
+                  onClick={() => setDetail(t)}
+                />
+              ))}
+            </div>
+          )}
+        </Sheet>
+      )}
+
+      {detail && (
+        <TxnDetail
+          txn={detail}
+          categories={categories}
+          onClose={() => setDetail(null)}
+          onUpdated={(updated) => {
+            setDetail(updated);
+            setMonthSheet((cur) =>
+              cur
+                ? {
+                    ...cur,
+                    txns:
+                      cur.txns?.map((t) =>
+                        t.id === updated.id ? { ...t, ...updated } : t,
+                      ) ?? null,
+                  }
+                : cur,
+            );
+          }}
+          onDeleted={() => {
+            setDetail(null);
+            setMonthSheet((cur) =>
+              cur
+                ? {
+                    ...cur,
+                    txns:
+                      cur.txns?.filter((t) => t.id !== detail.id) ?? null,
+                  }
+                : cur,
+            );
+            load();
+          }}
+        />
+      )}
 
       {adding && (
         <AddWatch

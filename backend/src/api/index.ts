@@ -54,6 +54,7 @@ import {
   createWatchlist,
   deleteWatchlist,
   listWatchlists,
+  watchlistTransactions,
   WatchError,
 } from './lib/watchlists.js';
 import {
@@ -706,6 +707,23 @@ const authedRoutes: Route[] = [
         return ok(await createWatchlist(body));
       } catch (e) {
         if (e instanceof WatchError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'GET',
+    pattern: compile('/watchlists/{id}/transactions'),
+    handler: async (event, _a, _b, params) => {
+      const month = event.queryStringParameters?.month ?? '';
+      try {
+        return ok(await watchlistTransactions(params.id, month));
+      } catch (e) {
+        if (e instanceof WatchError) {
+          return errors(e.message === 'Watch list not found' ? 404 : 400, [
+            e.message,
+          ]);
+        }
         throw e;
       }
     },

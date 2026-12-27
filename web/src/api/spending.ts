@@ -137,3 +137,9 @@ export function deleteWatchlist(id: string) {
     method: 'DELETE',
   });
 }
+
+export function getWatchlistTransactions(id: string, month: string) {
+  return api<{ transactions: Transaction[]; total: number }>(
+    `/watchlists/${encodeURIComponent(id)}/transactions?month=${encodeURIComponent(month)}`,
+  );
+}

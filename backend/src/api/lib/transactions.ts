@@ -75,6 +75,7 @@ export const EDITABLE_FIELDS = [
   'ignore',
   'taxDeductible',
   'reviewed',
+  'date',
 ] as const;
 
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
@@ -137,6 +138,12 @@ export function mapPlaidTransaction(
   }
   rec.userEdited = [...userEdited];
   if (preserve?.createdAt) rec.createdAt = preserve.createdAt;
+  // A user-edited date wins over Plaid's — keep partition keys consistent.
+  if (rec.date !== date) {
+    rec.month = monthOf(rec.date as string);
+    rec.SK = txnSK(rec.date as string, t.transaction_id);
+    rec.PK = txnPK(rec.month as string);
+  }
   return rec;
 }
 
@@ -642,10 +649,19 @@ export async function updateTransaction(
   if (body.reviewed !== undefined) {
     set('reviewed', body.reviewed === true);
   }
+  if (body.date !== undefined) {
+    const v = String(body.date ?? '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+      throw new TxnError('date must be YYYY-MM-DD');
+    }
+    set('date', v);
+    rec.month = monthOf(v);
+  }
 
   rec.userEdited = [...userEdited];
   rec.updatedAt = now();
-  await putItem(rec);
+  await writeTxn(rec);
+  await noteTxnMonths([rec.month as string]);
   return toApi(rec);
 }
 

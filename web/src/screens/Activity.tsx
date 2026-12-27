@@ -135,19 +135,23 @@ export function Activity({
 
   const activeFilterCount = Object.values(filters).filter(Boolean).length;
 
-  const onUpdated = useCallback((updated: Transaction) => {
-    setData((d) =>
-      d
-        ? {
-            ...d,
-            transactions: d.transactions.map((t) =>
-              t.id === updated.id ? { ...t, ...updated } : t,
-            ),
-          }
-        : d,
-    );
-    setDetail((cur) => (cur && cur.id === updated.id ? updated : cur));
-  }, []);
+  const onUpdated = useCallback(
+    (updated: Transaction) => {
+      setData((d) =>
+        d
+          ? {
+              ...d,
+              transactions: d.transactions
+                .map((t) => (t.id === updated.id ? { ...t, ...updated } : t))
+                // A date edit can move the txn out of the viewed month.
+                .filter((t) => t.month === month),
+            }
+          : d,
+      );
+      setDetail((cur) => (cur && cur.id === updated.id ? updated : cur));
+    },
+    [month],
+  );
 
   const onDeleted = useCallback(() => {
     setDetail(null);
