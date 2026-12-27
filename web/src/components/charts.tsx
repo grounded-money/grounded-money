@@ -163,54 +163,57 @@ export function SparkBars({
   values,
   color = 'var(--accent)',
   onSelect,
+  labels,
 }: {
   values: number[];
   color?: string;
   onSelect?: (index: number) => void;
+  /** Optional per-bar labels (e.g. month names) for tap targets. */
+  labels?: string[];
 }) {
   const max = Math.max(...values.map(Math.abs), 1);
+  const bar = (v: number, key: number | string) => (
+    <div
+      key={key}
+      style={{
+        flex: 1,
+        height: `${Math.max(6, (Math.abs(v) / max) * 100)}%`,
+        background: v === 0 ? 'var(--line)' : color,
+        borderRadius: 2,
+      }}
+    />
+  );
   return (
     <div
       style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 28 }}
       role={onSelect ? 'group' : undefined}
       aria-label={onSelect ? 'Monthly totals — tap a month' : undefined}
     >
-      {values.map((v, i) => {
-        const bar = (
-          <div
-            style={{
-              flex: 1,
-              height: `${Math.max(6, (Math.abs(v) / max) * 100)}%`,
-              background: v === 0 ? 'var(--line)' : color,
-              borderRadius: 2,
-            }}
-          />
-        );
-        return onSelect ? (
+      {values.map((v, i) =>
+        onSelect ? (
           <button
             key={i}
             type="button"
             onClick={() => onSelect(i)}
-            aria-label={`Show transactions for month ${i + 1}`}
+            aria-label={`Show transactions for ${labels?.[i] ?? `month ${i + 1}`}`}
             style={{
               flex: 1,
+              height: '100%',
               display: 'flex',
               alignItems: 'flex-end',
               background: 'none',
               border: 'none',
               padding: 0,
               cursor: 'pointer',
-              minHeight: 28,
+              minWidth: 0,
             }}
           >
-            {bar}
+            {bar(v, i)}
           </button>
         ) : (
-          <div key={i} style={{ flex: 1, display: 'flex', alignItems: 'flex-end' }}>
-            {bar}
-          </div>
-        );
-      })}
+          bar(v, i)
+        ),
+      )}
     </div>
   );
 }

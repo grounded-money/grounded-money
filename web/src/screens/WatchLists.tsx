@@ -158,6 +158,7 @@ export function WatchLists({ onBack }: { onBack?: () => void }) {
           </div>
           <SparkBars
             values={w.series.map((s) => s.amount)}
+            labels={w.series.map((s) => monthLabel(s.month))}
             onSelect={(i) => openMonth(w, i)}
           />
           <div
