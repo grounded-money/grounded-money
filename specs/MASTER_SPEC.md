@@ -101,9 +101,9 @@ Summary, assets, debts, manual items, Home card 2.
 
 ### 10. Goals and funds
 Goals, Home card 3, irregular expense funds.
-- [ ] Goal of $1,200 in 12 months with $0 saved shows $100 a month needed.
-- [ ] Add saved money; the actual line moves and "to go" drops.
-- [ ] Spend from a fund; its balance drops and budget spent is not counted twice.
+- [x] Goal of $1,200 in 12 months with $0 saved shows $100 a month needed.
+- [x] Add saved money; the actual line moves and "to go" drops.
+- [x] Spend from a fund; its balance drops and budget spent is not counted twice.
 
 ### 11. Alerts
 Slack messages, notifications screen, review banner.

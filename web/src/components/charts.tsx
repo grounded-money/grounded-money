@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { formatMoney } from '../utils/format';
 
 export interface DonutSegment {
   label: string;
@@ -335,8 +336,7 @@ function parseDay(d: string) {
 }
 
 /**
- * Goal progress chart: solid actual saved, dashed planned path from start
- * to target, and a dotted projection at the pace saved so far.
+ * Goal progress chart: filled actual savings against the planned path.
  * All amounts in cents.
  */
 export function GoalChart({
@@ -353,10 +353,12 @@ export function GoalChart({
   height?: number;
 }) {
   const W = 360;
-  const padX = 4;
-  const padTop = 12;
-  const padBottom = 20;
+  const padLeft = 48;
+  const padRight = 8;
+  const padTop = 10;
+  const padBottom = 22;
   const plotH = height - padTop - padBottom;
+  const plotW = W - padLeft - padRight;
 
   const actual = useMemo(() => {
     const m = new Map<string, number>();
@@ -365,7 +367,11 @@ export function GoalChart({
   }, [points]);
 
   const dates = useMemo(() => {
-    const set = new Set<string>([startDate, targetDate, ...actual.keys()]);
+    const set = new Set<string>([
+      startDate,
+      targetDate,
+      ...[...actual.keys()].filter((date) => date >= startDate),
+    ]);
     return [...set].sort();
   }, [startDate, targetDate, actual]);
 
@@ -375,35 +381,18 @@ export function GoalChart({
       (target * Math.min(1, Math.max(0, (parseDay(d) - parseDay(startDate)) / span))),
     );
 
-  // Projection: last actual point extended to the target date at the
-  // average daily pace earned since the goal started.
-  const projection = useMemo(() => {
-    const actualDates = dates.filter((d) => actual.has(d) && d <= targetDate);
-    if (actualDates.length === 0) return new Map<string, number>();
-    const last = actualDates[actualDates.length - 1];
-    const lastSaved = actual.get(last) ?? 0;
-    const elapsed = Math.max(1, parseDay(last) - parseDay(startDate));
-    const perDay = Math.max(0, lastSaved / elapsed);
-    const out = new Map<string, number>();
-    for (const d of dates) {
-      if (d <= last || d > targetDate) continue;
-      out.set(d, lastSaved + perDay * (parseDay(d) - parseDay(last)));
-    }
-    return out;
-  }, [dates, actual, startDate, targetDate]);
-
   const maxVal = Math.max(
     target,
-    ...dates.map((d) => actual.get(d) ?? 0),
-    ...[...projection.values()],
+    ...dates.map((date) => actual.get(date) ?? 0),
     1,
   );
 
   const x = (i: number) =>
     dates.length === 1
-      ? W / 2
-      : padX + (i / (dates.length - 1)) * (W - padX * 2);
-  const y = (v: number) => padTop + (1 - Math.max(0, v) / maxVal) * plotH;
+      ? padLeft + plotW / 2
+      : padLeft + (i / (dates.length - 1)) * plotW;
+  const y = (v: number) =>
+    padTop + (1 - Math.min(maxVal, Math.max(0, v)) / maxVal) * plotH;
 
   const lineFor = (fn: (d: string) => number | null) => {
     const pts: string[] = [];
@@ -415,18 +404,27 @@ export function GoalChart({
   };
 
   const plannedLine = lineFor((d) => plannedAt(d));
-  const actualLine = lineFor((d) => (actual.has(d) ? actual.get(d)! : null));
-  const projLine = lineFor((d) => projection.get(d) ?? null);
-  const actualPoints = dates.flatMap((d, i) =>
-    actual.has(d)
-      ? [{ x: x(i), y: y(actual.get(d)!) }]
-      : [],
-  );
+  const actualDates = dates.filter((d) => actual.has(d));
+  const actualSeries = actualDates.map((date) => ({
+    date,
+    saved: actual.get(date) ?? 0,
+  }));
+  if (actualSeries.length > 0 && actualSeries[0].date > startDate) {
+    actualSeries.unshift({ date: startDate, saved: 0 });
+  }
+  const actualPoints = actualSeries.map(({ date, saved }) => ({
+    x: x(dates.indexOf(date)),
+    y: y(saved),
+  }));
+  const actualLine = actualPoints
+    .map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`)
+    .join(' ');
   const actualArea =
     actualPoints.length > 1
       ? `${actualPoints.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')} ${actualPoints[actualPoints.length - 1].x.toFixed(1)},${y(0).toFixed(1)} ${actualPoints[0].x.toFixed(1)},${y(0).toFixed(1)}`
       : '';
   const targetIdx = dates.indexOf(targetDate);
+  const axisTicks = [maxVal, maxVal / 2, 0];
   const fmtLabel = (d: string) =>
     new Date(parseDay(d)).toLocaleDateString('en-US', {
       month: 'short',
@@ -441,13 +439,42 @@ export function GoalChart({
         preserveAspectRatio="none"
         style={{ width: '100%', height, display: 'block' }}
         role="img"
-        aria-label="Saved versus planned goal progress"
+        aria-label={`Saved versus planned goal progress, vertical axis from zero to ${formatMoney(maxVal, { cents: true })}`}
       >
+        {axisTicks.map((tick, i) => (
+          <g key={i}>
+            <line
+              x1={padLeft}
+              x2={W - padRight}
+              y1={y(tick)}
+              y2={y(tick)}
+              stroke="var(--line)"
+              strokeWidth="1"
+            />
+            <text
+              x={padLeft - 6}
+              y={y(tick) + 3}
+              textAnchor="end"
+              fontSize="10"
+              fill="var(--muted)"
+            >
+              {formatMoney(tick, { cents: true })}
+            </text>
+          </g>
+        ))}
+        <line
+          x1={padLeft}
+          x2={padLeft}
+          y1={padTop}
+          y2={y(0)}
+          stroke="var(--line)"
+          strokeWidth="1"
+        />
         {actualArea && (
           <polygon
             points={actualArea}
             fill="var(--accent)"
-            opacity="0.24"
+            opacity="0.32"
           />
         )}
         {plannedLine && (
@@ -459,16 +486,6 @@ export function GoalChart({
             strokeDasharray="5 4"
           />
         )}
-        {projLine && (
-          <polyline
-            points={projLine}
-            fill="none"
-            stroke="var(--accent)"
-            strokeWidth="1.5"
-            strokeDasharray="1 4"
-            opacity="0.7"
-          />
-        )}
         {actualLine && (
           <polyline
             points={actualLine}
@@ -477,14 +494,6 @@ export function GoalChart({
             strokeWidth="2"
             strokeLinejoin="round"
             strokeLinecap="round"
-          />
-        )}
-        {actualPoints.length === 1 && (
-          <circle
-            cx={actualPoints[0].x}
-            cy={actualPoints[0].y}
-            r="3"
-            fill="var(--accent)"
           />
         )}
         {targetIdx >= 0 && (
@@ -498,7 +507,7 @@ export function GoalChart({
           />
         )}
         <text
-          x={padX}
+          x={padLeft}
           y={height - 4}
           fontSize="10"
           fill="var(--muted)"
@@ -506,7 +515,7 @@ export function GoalChart({
           {fmtLabel(startDate)}
         </text>
         <text
-          x={W - padX}
+          x={W - padRight}
           y={height - 4}
           textAnchor="end"
           fontSize="10"
