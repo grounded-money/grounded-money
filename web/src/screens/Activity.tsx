@@ -72,10 +72,14 @@ export function Activity({
     return () => clearTimeout(debounce.current);
   }, [q]);
 
+  // A non-empty search looks across every month, newest first.
+  const searching = debouncedQ.trim() !== '';
+  const viewMonth = searching ? 'all' : month;
+
   const load = useCallback(async () => {
     try {
       const res = await getTransactions({
-        month,
+        month: viewMonth,
         q: debouncedQ,
         accountId: filters.accountId || undefined,
         categoryId: filters.categoryId || undefined,
@@ -91,7 +95,7 @@ export function Activity({
     } finally {
       setLoading(false);
     }
-  }, [month, debouncedQ, filters, reviewOnly]);
+  }, [viewMonth, debouncedQ, filters, reviewOnly]);
 
   useEffect(() => {
     load();
@@ -134,6 +138,7 @@ export function Activity({
   }, [data]);
 
   const activeFilterCount = Object.values(filters).filter(Boolean).length;
+  const thisYear = todayNY().slice(0, 4);
 
   const onUpdated = useCallback(
     (updated: Transaction) => {
@@ -144,13 +149,13 @@ export function Activity({
               transactions: d.transactions
                 .map((t) => (t.id === updated.id ? { ...t, ...updated } : t))
                 // A date edit can move the txn out of the viewed month.
-                .filter((t) => t.month === month),
+                .filter((t) => searching || t.month === month),
             }
           : d,
       );
       setDetail((cur) => (cur && cur.id === updated.id ? updated : cur));
     },
-    [month],
+    [month, searching],
   );
 
   const onDeleted = useCallback(() => {
@@ -166,17 +171,18 @@ export function Activity({
             className="icon-btn"
             aria-label="Previous month"
             onClick={() => setMonth(shiftMonth(month, -1))}
+            disabled={searching}
           >
             <ChevronLeft size={20} />
           </button>
           <span style={{ fontWeight: 600, minWidth: 140, textAlign: 'center' }}>
-            {monthLabel(month)}
+            {searching ? 'All months' : monthLabel(month)}
           </span>
           <button
             className="icon-btn"
             aria-label="Next month"
             onClick={() => setMonth(shiftMonth(month, 1))}
-            disabled={month >= currentMonthNY()}
+            disabled={searching || month >= currentMonthNY()}
           >
             <ChevronRight size={20} />
           </button>
@@ -271,7 +277,10 @@ export function Activity({
         ) : (
           groups.map(([date, txns]) => (
             <div key={date} className="txn-day">
-              <div className="txn-day-label muted">{txnDayLabel(date)}</div>
+              <div className="txn-day-label muted">
+                {txnDayLabel(date)}
+                {date.slice(0, 4) !== thisYear && `, ${date.slice(0, 4)}`}
+              </div>
               <div className="card txn-list">
                 {txns.map((t) => (
                   <TxnRow
