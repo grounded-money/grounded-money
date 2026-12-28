@@ -192,18 +192,24 @@ export function AreaChart({
   color = 'var(--accent)',
   gridlines = 4,
   ariaLabel = 'Trend',
+  showYAxis = false,
+  yAxisFormat = (value) => value.toLocaleString('en-US'),
 }: {
   values: number[];
   height?: number;
   color?: string;
   gridlines?: number;
   ariaLabel?: string;
+  showYAxis?: boolean;
+  yAxisFormat?: (value: number) => string;
 }) {
   const W = 360;
-  const padX = 2;
+  const padLeft = showYAxis ? 64 : 2;
+  const padRight = 2;
   const padTop = 10;
   const padBottom = 6;
   const plotH = height - padTop - padBottom;
+  const plotW = W - padLeft - padRight;
 
   if (values.length === 0) {
     return (
@@ -223,14 +229,14 @@ export function AreaChart({
   const span = max - min;
   const x = (i: number) =>
     values.length === 1
-      ? W / 2
-      : padX + (i / (values.length - 1)) * (W - padX * 2);
+      ? padLeft + plotW / 2
+      : padLeft + (i / (values.length - 1)) * plotW;
   const y = (v: number) => padTop + (1 - (v - min) / span) * plotH;
 
   const pts = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
   const line = pts.join(' ');
-  const area = `${padX},${padTop + plotH} ${line} ${W - padX},${padTop + plotH}`;
-  const lastX = values.length === 1 ? W / 2 : W - padX;
+  const area = `${padLeft},${padTop + plotH} ${line} ${W - padRight},${padTop + plotH}`;
+  const lastX = values.length === 1 ? padLeft + plotW / 2 : W - padRight;
   const lastY = y(values[values.length - 1]);
 
   return (
@@ -244,18 +250,40 @@ export function AreaChart({
       {Array.from({ length: gridlines }, (_, i) => {
         const gy = padTop + (plotH * i) / (gridlines - 1);
         return (
-          <line
-            key={i}
-            x1={0}
-            x2={W}
-            y1={gy}
-            y2={gy}
-            stroke="var(--line)"
-            strokeWidth="1"
-            opacity="0.5"
-          />
+          <g key={i}>
+            <line
+              x1={padLeft}
+              x2={W - padRight}
+              y1={gy}
+              y2={gy}
+              stroke="var(--line)"
+              strokeWidth="1"
+              opacity="0.5"
+            />
+            {showYAxis && (
+              <text
+                x={padLeft - 6}
+                y={gy + 3}
+                textAnchor="end"
+                fontSize="10"
+                fill="var(--muted)"
+              >
+                {yAxisFormat(max - (span * i) / (gridlines - 1))}
+              </text>
+            )}
+          </g>
         );
       })}
+      {showYAxis && (
+        <line
+          x1={padLeft}
+          x2={padLeft}
+          y1={padTop}
+          y2={padTop + plotH}
+          stroke="var(--line)"
+          strokeWidth="1"
+        />
+      )}
       <polygon points={area} fill={color} opacity="0.15" />
       <polyline
         points={line}

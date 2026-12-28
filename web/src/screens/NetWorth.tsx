@@ -21,6 +21,21 @@ import { formatMoney } from '../utils/format';
 const money = (dollars: number | null | undefined) => formatMoney(dollars);
 const delta = (dollars: number | null | undefined) =>
   formatMoney(dollars, { cents: true });
+const axisMoney = (dollars: number) => {
+  const absolute = Math.abs(dollars);
+  const unit =
+    absolute >= 1_000_000_000
+      ? { divisor: 1_000_000_000, suffix: 'B' }
+      : absolute >= 1_000_000
+        ? { divisor: 1_000_000, suffix: 'M' }
+        : absolute >= 1_000
+          ? { divisor: 1_000, suffix: 'k' }
+          : null;
+  if (!unit) return formatMoney(dollars);
+  const scaled = absolute / unit.divisor;
+  const number = scaled.toFixed(scaled >= 100 ? 0 : 1).replace(/\.0$/, '');
+  return `${dollars < 0 ? '-$' : '$'}${number}${unit.suffix}`;
+};
 
 type Segment = 'summary' | 'assets' | 'debt';
 
@@ -155,6 +170,8 @@ export function NetWorth({ onBack }: { onBack?: () => void }) {
             <AreaChart
               values={data.series.map((p) => p[metric])}
               ariaLabel={`${metricLabel} over time`}
+              showYAxis
+              yAxisFormat={axisMoney}
             />
             <div
               className="segmented"
