@@ -9,6 +9,8 @@ import type {
 
 export interface TxnFilters {
   month?: string;
+  /** Comma-separated YYYY-MM list for batched search. */
+  months?: string;
   q?: string;
   accountId?: string;
   categoryId?: string;

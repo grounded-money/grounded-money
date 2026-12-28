@@ -500,6 +500,8 @@ export async function syncItemTransactions(itemId: string): Promise<SyncItemResu
 
 export interface TxnQuery {
   month?: string;
+  /** Explicit month partitions to search (YYYY-MM), e.g. batched search. */
+  months?: string[];
   q?: string;
   accountId?: string;
   categoryId?: string;
@@ -567,7 +569,12 @@ function matchesQuery(
 
 export async function listTransactions(q: TxnQuery) {
   let rows: Record<string, unknown>[];
-  if (q.month && q.month !== 'all') {
+  if (q.months?.length) {
+    const pages = await Promise.all(
+      q.months.map((m) => queryAll(txnPK(m))),
+    );
+    rows = pages.flat();
+  } else if (q.month && q.month !== 'all') {
     rows = (await queryAll(txnPK(q.month))) as Record<string, unknown>[];
   } else {
     rows = await allTxnRows();
@@ -585,10 +592,19 @@ export async function listTransactions(q: TxnQuery) {
     .filter((r) => matchesQuery(r, q, groupIds))
     .sort((a, b) => String(b.SK).localeCompare(String(a.SK)));
   const limit = q.limit ?? 200;
-  return {
+  const out: {
+    transactions: Record<string, unknown>[];
+    total: number;
+    months?: string[];
+  } = {
     transactions: filtered.slice(0, limit).map(toApi),
     total: filtered.length,
   };
+  // Batched search needs the full month list to know when it's done.
+  if (q.months) {
+    out.months = (await txnMonths()).sort().reverse();
+  }
+  return out;
 }
 
 export async function reviewCount(month?: string) {

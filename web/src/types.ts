@@ -115,6 +115,8 @@ export interface TransactionsResponse {
   transactions: Transaction[];
   total: number;
   reviewCount: number;
+  /** All month partitions containing data (YYYY-MM, newest first). */
+  months?: string[];
 }
 
 export interface TransactionPatch {

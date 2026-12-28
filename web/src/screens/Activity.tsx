@@ -60,27 +60,28 @@ export function Activity({
   const [categories, setCategories] = useState<Category[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [detail, setDetail] = useState<Transaction | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [searchNonce, setSearchNonce] = useState(0);
   const debounce = useRef<ReturnType<typeof setTimeout>>();
+  const searchGen = useRef(0);
 
   useEffect(() => {
     debounce.current = setTimeout(() => setDebouncedQ(q), 300);
     return () => clearTimeout(debounce.current);
   }, [q]);
 
-  // A non-empty search looks across every month, newest first.
+  // A non-empty search looks across every month, newest first, in batches.
   const searching = debouncedQ.trim() !== '';
-  const viewMonth = searching ? 'all' : month;
 
   const load = useCallback(async () => {
     try {
       const res = await getTransactions({
-        month: viewMonth,
-        q: debouncedQ,
+        month,
         accountId: filters.accountId || undefined,
         categoryId: filters.categoryId || undefined,
         pending: filters.pending || undefined,
@@ -95,11 +96,82 @@ export function Activity({
     } finally {
       setLoading(false);
     }
-  }, [viewMonth, debouncedQ, filters, reviewOnly]);
+  }, [month, filters, reviewOnly]);
 
+  // Batched all-months search: ~3 month partitions per request, appending
+  // results until every month with data has been read. Any change of focus
+  // (new query, filters, month nav, unmount) cancels the loop.
   useEffect(() => {
-    load();
-  }, [load]);
+    if (!searching) {
+      load();
+      return;
+    }
+    const gen = ++searchGen.current;
+    let cancelled = false;
+    const BATCH = 3;
+    const acc: Transaction[] = [];
+    const fetched = new Set<string>();
+    let knownMonths: string[] | null = null;
+
+    setLoading(true);
+    setData(null);
+    setLoadingMore(false);
+
+    const params = {
+      q: debouncedQ,
+      accountId: filters.accountId || undefined,
+      categoryId: filters.categoryId || undefined,
+      pending: filters.pending || undefined,
+      ignored: filters.ignored || undefined,
+      review: reviewOnly ? '1' : undefined,
+      limit: 1000,
+    };
+
+    (async () => {
+      try {
+        for (;;) {
+          let batch: string[];
+          if (knownMonths === null) {
+            const cur = currentMonthNY();
+            batch = [cur, shiftMonth(cur, -1), shiftMonth(cur, -2)];
+          } else {
+            const remaining = knownMonths.filter((m) => !fetched.has(m));
+            if (remaining.length === 0) break;
+            batch = remaining.slice(0, BATCH);
+          }
+          const res = await getTransactions({
+            ...params,
+            months: batch.join(','),
+          });
+          if (cancelled || searchGen.current !== gen) return;
+          if (knownMonths === null) knownMonths = res.months ?? [];
+          for (const m of batch) fetched.add(m);
+          acc.push(...res.transactions);
+          setData({
+            transactions: [...acc],
+            total: acc.length,
+            reviewCount: res.reviewCount,
+          });
+          setLoading(false);
+          setLoadingMore(true);
+          await new Promise((r) => setTimeout(r, 200));
+        }
+      } catch (e) {
+        if (!cancelled && searchGen.current === gen) {
+          setError(e instanceof Error ? e.message : "Can't reach your data.");
+        }
+      } finally {
+        if (!cancelled && searchGen.current === gen) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [searching, debouncedQ, filters, reviewOnly, searchNonce, load]);
 
   useEffect(() => {
     getCategories()
@@ -110,17 +182,24 @@ export function Activity({
       .catch(() => {});
   }, []);
 
+  // Refresh/add/delete reload whichever view is active: month list or the
+  // batched search (bumping the nonce restarts the search loop).
+  const reload = useCallback(() => {
+    if (searching) setSearchNonce((n) => n + 1);
+    else load();
+  }, [searching, load]);
+
   const doRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
       await refreshBalances();
-      await load();
+      reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Refresh failed');
     } finally {
       setRefreshing(false);
     }
-  }, [load]);
+  }, [reload]);
 
   const categoryById = useMemo(() => {
     const m = new Map(categories.map((c) => [c.id, c]));
@@ -160,8 +239,8 @@ export function Activity({
 
   const onDeleted = useCallback(() => {
     setDetail(null);
-    load();
-  }, [load]);
+    reload();
+  }, [reload]);
 
   return (
     <section className="activity-page" aria-label="Activity">
@@ -295,6 +374,31 @@ export function Activity({
           ))
         )}
 
+        {searching && loadingMore && (
+          <p
+            className="muted"
+            style={{
+              fontSize: 13,
+              textAlign: 'center',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+            }}
+          >
+            <RefreshCw
+              size={13}
+              style={{ animation: 'spin 1s linear infinite' }}
+            />
+            Loading older months…
+          </p>
+        )}
+        {searching && !loadingMore && !loading && (data?.transactions.length ?? 0) > 0 && (
+          <p className="muted" style={{ fontSize: 13, textAlign: 'center' }}>
+            All months searched · {data!.transactions.length} result
+            {data!.transactions.length === 1 ? '' : 's'}
+          </p>
+        )}
         {data && data.total > (data.transactions.length ?? 0) && (
           <p className="muted" style={{ fontSize: 13, textAlign: 'center' }}>
             Showing newest {data.transactions.length} of {data.total}
@@ -330,7 +434,7 @@ export function Activity({
           onClose={() => setAddOpen(false)}
           onAdded={() => {
             setAddOpen(false);
-            load();
+            reload();
           }}
         />
       )}

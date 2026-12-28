@@ -151,6 +151,18 @@ function txnQuery(event: APIGatewayProxyEventV2): TxnQuery {
     const v = qp[k];
     if (typeof v === 'string' && v) q[k] = v;
   }
+  const monthsParam = qp.months;
+  if (typeof monthsParam === 'string' && monthsParam) {
+    const list = [
+      ...new Set(
+        monthsParam
+          .split(',')
+          .map((s) => s.trim())
+          .filter((m) => /^\d{4}-\d{2}$/.test(m)),
+      ),
+    ].slice(0, 12);
+    if (list.length) q.months = list;
+  }
   const limit = qp.limit ? parseInt(qp.limit, 10) : NaN;
   if (Number.isFinite(limit) && limit > 0) q.limit = Math.min(limit, 1000);
   const review = qp.review;
