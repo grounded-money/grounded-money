@@ -417,7 +417,15 @@ export function GoalChart({
   const plannedLine = lineFor((d) => plannedAt(d));
   const actualLine = lineFor((d) => (actual.has(d) ? actual.get(d)! : null));
   const projLine = lineFor((d) => projection.get(d) ?? null);
-
+  const actualPoints = dates.flatMap((d, i) =>
+    actual.has(d)
+      ? [{ x: x(i), y: y(actual.get(d)!) }]
+      : [],
+  );
+  const actualArea =
+    actualPoints.length > 1
+      ? `${actualPoints.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')} ${actualPoints[actualPoints.length - 1].x.toFixed(1)},${y(0).toFixed(1)} ${actualPoints[0].x.toFixed(1)},${y(0).toFixed(1)}`
+      : '';
   const targetIdx = dates.indexOf(targetDate);
   const fmtLabel = (d: string) =>
     new Date(parseDay(d)).toLocaleDateString('en-US', {
@@ -427,70 +435,120 @@ export function GoalChart({
     });
 
   return (
-    <svg
-      viewBox={`0 0 ${W} ${height}`}
-      preserveAspectRatio="none"
-      style={{ width: '100%', height, display: 'block' }}
-      role="img"
-      aria-label="Saved versus planned goal progress"
-    >
-      {plannedLine && (
-        <polyline
-          points={plannedLine}
-          fill="none"
-          stroke="var(--prior)"
-          strokeWidth="1.5"
-          strokeDasharray="5 4"
-        />
-      )}
-      {projLine && (
-        <polyline
-          points={projLine}
-          fill="none"
-          stroke="var(--accent)"
-          strokeWidth="1.5"
-          strokeDasharray="1 4"
-          opacity="0.7"
-        />
-      )}
-      {actualLine && (
-        <polyline
-          points={actualLine}
-          fill="none"
-          stroke="var(--accent)"
-          strokeWidth="2"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-      )}
-      {targetIdx >= 0 && (
-        <circle
-          cx={x(targetIdx)}
-          cy={y(target)}
-          r="4"
-          fill="none"
-          stroke="var(--prior)"
-          strokeWidth="1.5"
-        />
-      )}
-      <text
-        x={padX}
-        y={height - 4}
-        fontSize="10"
-        fill="var(--muted)"
+    <div>
+      <svg
+        viewBox={`0 0 ${W} ${height}`}
+        preserveAspectRatio="none"
+        style={{ width: '100%', height, display: 'block' }}
+        role="img"
+        aria-label="Saved versus planned goal progress"
       >
-        {fmtLabel(startDate)}
-      </text>
-      <text
-        x={W - padX}
-        y={height - 4}
-        textAnchor="end"
-        fontSize="10"
-        fill="var(--muted)"
+        {actualArea && (
+          <polygon
+            points={actualArea}
+            fill="var(--accent)"
+            opacity="0.24"
+          />
+        )}
+        {plannedLine && (
+          <polyline
+            points={plannedLine}
+            fill="none"
+            stroke="var(--prior)"
+            strokeWidth="1.5"
+            strokeDasharray="5 4"
+          />
+        )}
+        {projLine && (
+          <polyline
+            points={projLine}
+            fill="none"
+            stroke="var(--accent)"
+            strokeWidth="1.5"
+            strokeDasharray="1 4"
+            opacity="0.7"
+          />
+        )}
+        {actualLine && (
+          <polyline
+            points={actualLine}
+            fill="none"
+            stroke="var(--accent)"
+            strokeWidth="2"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+        )}
+        {actualPoints.length === 1 && (
+          <circle
+            cx={actualPoints[0].x}
+            cy={actualPoints[0].y}
+            r="3"
+            fill="var(--accent)"
+          />
+        )}
+        {targetIdx >= 0 && (
+          <circle
+            cx={x(targetIdx)}
+            cy={y(target)}
+            r="4"
+            fill="none"
+            stroke="var(--prior)"
+            strokeWidth="1.5"
+          />
+        )}
+        <text
+          x={padX}
+          y={height - 4}
+          fontSize="10"
+          fill="var(--muted)"
+        >
+          {fmtLabel(startDate)}
+        </text>
+        <text
+          x={W - padX}
+          y={height - 4}
+          textAnchor="end"
+          fontSize="10"
+          fill="var(--muted)"
+        >
+          {fmtLabel(targetDate)}
+        </text>
+      </svg>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'center',
+          gap: 16,
+          fontSize: 11,
+          color: 'var(--muted)',
+        }}
       >
-        {fmtLabel(targetDate)}
-      </text>
-    </svg>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          <span
+            aria-hidden
+            style={{
+              width: 10,
+              height: 10,
+              borderRadius: 2,
+              background: 'var(--accent)',
+              opacity: 0.6,
+            }}
+          />
+          Saved
+        </span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          <span
+            aria-hidden
+            style={{
+              width: 14,
+              borderTop: '2px dashed var(--prior)',
+            }}
+          />
+          Planned
+        </span>
+      </div>
+    </div>
   );
 }
 

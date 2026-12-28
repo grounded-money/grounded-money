@@ -153,18 +153,16 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
   return (
     <section aria-label="Spending">
       <div
-        style={{
-          display: 'flex',
-          gap: 6,
-          marginBottom: 12,
-          overflowX: 'auto',
-          paddingBottom: 2,
-        }}
+        className="spending-ranges"
+        role="tablist"
+        aria-label="Spending range"
       >
         {RANGES.map((r) => (
           <button
             key={r.key}
             className={`pill${range === r.key ? ' pill-active' : ''}`}
+            role="tab"
+            aria-selected={range === r.key}
             onClick={() => {
               setRange(r.key);
               setPeriodKey(undefined);
@@ -328,10 +326,9 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
               <div
                 style={{
                   display: 'flex',
-                  gap: 16,
+                  flexDirection: 'column',
                   alignItems: 'center',
                   marginTop: 12,
-                  flexWrap: 'wrap',
                 }}
               >
                 <Donut
@@ -343,7 +340,7 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
                   }`}
                   centerBottom={money(total)}
                 />
-                <div style={{ flex: 1, minWidth: 180 }}>
+                <div style={{ width: '100%', minWidth: 0 }}>
                   {visibleRows.map((r) =>
                     'tag' in r ? (
                       <TagRow key={r.tag} row={r} total={total} />
