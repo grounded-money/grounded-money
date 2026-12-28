@@ -96,8 +96,8 @@ Recurring detection, upcoming, all, calendar, payday view.
 
 ### 9. Net worth
 Summary, assets, debts, manual items, Home card 2.
-- [ ] Add a $1,000 manual asset; net worth rises by $1,000. A debt lowers it.
-- [ ] Toggle "Include home" and check the difference.
+- [x] Add a $1,000 manual asset; net worth rises by $1,000. A debt lowers it.
+- [x] Toggle "Include home" and check the difference.
 
 ### 10. Goals and funds
 Goals, Home card 3, irregular expense funds.

@@ -58,6 +58,15 @@ export function isDebtAccount(a: Record<string, unknown>): boolean {
   return a.type === 'credit' || a.type === 'loan';
 }
 
+/**
+ * "Home" position: a manual item flagged `isHome`, or a Plaid mortgage
+ * (loan subtype). Excluded entirely when "Include home" is off.
+ */
+export function isHomeItem(a: Record<string, unknown>): boolean {
+  if (a.isHome === true) return true;
+  return a.type === 'loan' && a.subtype === 'mortgage';
+}
+
 export function assetGroupOf(a: Record<string, unknown>): AssetGroup {
   if (a.manual === true) {
     const g = a.assetGroup;
@@ -86,16 +95,18 @@ export function nwTotals(accounts: Record<string, unknown>[]) {
   let assets = 0;
   let debts = 0;
   let home = 0;
+  let homeDebt = 0;
   for (const a of nwAccounts(accounts)) {
     const current = num(a.current) ?? 0;
     if (isDebtAccount(a)) {
       debts += current;
+      if (isHomeItem(a)) homeDebt += current;
     } else {
       assets += current;
-      if (a.isHome === true) home += current;
+      if (isHomeItem(a)) home += current;
     }
   }
-  return { assets, debts, netWorth: assets - debts, home };
+  return { assets, debts, netWorth: assets - debts, home, homeDebt };
 }
 
 export interface NwItem {
@@ -128,7 +139,13 @@ export interface NwGroupView {
 }
 
 export interface NwView {
-  totals: { assets: number; debts: number; netWorth: number; homeValue: number };
+  totals: {
+    assets: number;
+    debts: number;
+    netWorth: number;
+    homeValue: number;
+    homeDebt: number;
+  };
   assetGroups: NwGroupView[];
   debtGroups: NwGroupView[];
 }
@@ -153,7 +170,7 @@ function toNwItem(
     loanOriginal: num(a.loanOriginal),
     currency: str(a.currency) ?? 'USD',
     manual: a.manual === true,
-    isHome: a.isHome === true,
+    isHome: isHomeItem(a),
     inNetWorth: a.inNetWorth !== false,
     assetGroup: isDebtAccount(a) ? null : assetGroupOf(a),
     debtKind: isDebtAccount(a) ? debtKindOf(a) : null,
@@ -163,8 +180,9 @@ function toNwItem(
 }
 
 /**
- * Group accounts into the net-worth view. `includeHome=false` drops manual
- * assets flagged `isHome` from both totals and lists.
+ * Group accounts into the net-worth view. `includeHome=false` drops home
+ * items (flagged manual assets/debts and Plaid mortgages) from both totals
+ * and lists.
  */
 export function netWorthView(
   accounts: Record<string, unknown>[],
@@ -176,18 +194,20 @@ export function netWorthView(
   let assets = 0;
   let debts = 0;
   let homeValue = 0;
+  let homeDebt = 0;
 
   for (const a of nwAccounts(accounts)) {
-    if (!includeHome && a.isHome === true) continue;
+    if (!includeHome && isHomeItem(a)) continue;
     const item = toNwItem(a, institution);
     const current = item.current ?? 0;
     if (isDebtAccount(a)) {
       debts += current;
+      if (isHomeItem(a)) homeDebt += current;
       const k = debtKindOf(a);
       debtMap.set(k, [...(debtMap.get(k) ?? []), item]);
     } else {
       assets += current;
-      if (a.isHome === true) homeValue += current;
+      if (isHomeItem(a)) homeValue += current;
       const k = assetGroupOf(a);
       assetMap.set(k, [...(assetMap.get(k) ?? []), item]);
     }
@@ -202,6 +222,7 @@ export function netWorthView(
       debts,
       netWorth: assets - debts,
       homeValue,
+      homeDebt,
     },
     assetGroups: ASSET_GROUPS.map(({ key, label }) => {
       const items = sortItems(assetMap.get(key) ?? []);
@@ -255,7 +276,10 @@ export interface NwPoint {
   assets: number;
   debts: number;
   netWorth: number;
+  /** Home-flagged asset value (manual isHome assets). */
   home: number;
+  /** Home-flagged debt balance (mortgages). */
+  homeDebt: number;
 }
 
 /**
@@ -273,6 +297,7 @@ export function snapshotPoint(rec: Record<string, unknown>): NwPoint | null {
       debts: num(rec.debts) ?? 0,
       netWorth: storedNet,
       home: num(rec.home) ?? 0,
+      homeDebt: num(rec.homeDebt) ?? 0,
     };
   }
   const balances = rec.balances as
@@ -286,7 +311,7 @@ export function snapshotPoint(rec: Record<string, unknown>): NwPoint | null {
     if (b?.type === 'credit' || b?.type === 'loan') debts += v;
     else assets += v;
   }
-  return { date, assets, debts, netWorth: assets - debts, home: 0 };
+  return { date, assets, debts, netWorth: assets - debts, home: 0, homeDebt: 0 };
 }
 
 export function parseRange(param: string | undefined): NwRange {
@@ -303,7 +328,13 @@ export function buildSeries(
   points: NwPoint[],
   today: string,
   range: NwRange,
-  live: { assets: number; debts: number; netWorth: number; home: number },
+  live: {
+    assets: number;
+    debts: number;
+    netWorth: number;
+    home: number;
+    homeDebt: number;
+  },
   includeHome: boolean,
 ): { date: string; assets: number; debts: number; netWorth: number }[] {
   const days = range === 'All' ? null : RANGE_DAYS[range];
@@ -317,20 +348,22 @@ export function buildSeries(
   const out = [...seen.values()]
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((p) => {
-      const homeAdj = includeHome ? 0 : p.home;
+      if (includeHome) {
+        return { date: p.date, assets: p.assets, debts: p.debts, netWorth: p.netWorth };
+      }
       return {
         date: p.date,
-        assets: p.assets - homeAdj,
-        debts: p.debts,
-        netWorth: p.netWorth - homeAdj,
+        assets: p.assets - p.home,
+        debts: p.debts - p.homeDebt,
+        netWorth: p.netWorth - p.home + p.homeDebt,
       };
     });
-  const liveHomeAdj = includeHome ? 0 : live.home;
+  // `live` is already computed with the includeHome filter applied.
   const livePoint = {
     date: today,
-    assets: live.assets - liveHomeAdj,
+    assets: live.assets,
     debts: live.debts,
-    netWorth: live.netWorth - liveHomeAdj,
+    netWorth: live.netWorth,
   };
   if (out.length && out[out.length - 1].date === today) out[out.length - 1] = livePoint;
   else out.push(livePoint);
@@ -396,6 +429,7 @@ export async function getNetWorth(rangeParam: string | undefined, includeHomePar
     debts: view.totals.debts,
     netWorth: view.totals.netWorth,
     home: view.totals.homeValue,
+    homeDebt: view.totals.homeDebt,
   };
   const series = buildSeries(points, today, range, live, includeHome);
 
@@ -403,11 +437,10 @@ export async function getNetWorth(rangeParam: string | undefined, includeHomePar
   const base = baseline30(points, today);
   const change = (key: 'assets' | 'debts' | 'netWorth') => {
     if (!base) return null;
-    const homeAdj = includeHome ? 0 : base.home;
-    const baseVal =
-      key === 'netWorth' ? base.netWorth - homeAdj : base[key] - (key === 'assets' ? homeAdj : 0);
-    const liveVal = live[key];
-    return liveVal - baseVal;
+    if (includeHome) return live[key] - base[key];
+    if (key === 'assets') return live.assets - (base.assets - base.home);
+    if (key === 'debts') return live.debts - (base.debts - base.homeDebt);
+    return live.netWorth - (base.netWorth - base.home + base.homeDebt);
   };
 
   return {
@@ -496,7 +529,6 @@ export async function createManualItem(body: Record<string, unknown>) {
   if (kind === 'asset') {
     const g = body.assetGroup;
     rec.assetGroup = g === 'cash' || g === 'investments' ? g : 'other';
-    rec.isHome = body.isHome === true;
   } else {
     rec.debtKind = body.debtKind === 'loan' ? 'loan' : 'credit';
     rec.limit = optAmount(body.limit, 'limit');
@@ -510,6 +542,7 @@ export async function createManualItem(body: Record<string, unknown>) {
       rec.apr = n;
     }
   }
+  rec.isHome = body.isHome === true;
 
   await putItem(rec);
   const { PK: _pk, ...rest } = rec;
@@ -546,7 +579,6 @@ export async function updateManualItem(
       const g = body.assetGroup;
       updates.assetGroup = g === 'cash' || g === 'investments' ? g : 'other';
     }
-    if (body.isHome !== undefined) updates.isHome = body.isHome === true;
   } else {
     if (body.debtKind !== undefined) {
       updates.debtKind = body.debtKind === 'loan' ? 'loan' : 'credit';
@@ -567,6 +599,7 @@ export async function updateManualItem(
       }
     }
   }
+  if (body.isHome !== undefined) updates.isHome = body.isHome === true;
   if (body.inNetWorth !== undefined) {
     updates.inNetWorth = body.inNetWorth !== false;
   }

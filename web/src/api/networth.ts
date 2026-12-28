@@ -42,6 +42,7 @@ export interface NetWorthResponse {
     debts: number;
     netWorth: number;
     homeValue: number;
+    homeDebt: number;
   };
   change30: {
     assets: number | null;

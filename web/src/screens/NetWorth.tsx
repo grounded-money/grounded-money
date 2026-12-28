@@ -280,6 +280,8 @@ function SummaryCard({
           {data.totals.homeValue > 0 && (
             <span className="muted" style={{ fontSize: 13, display: 'block' }}>
               {money(data.totals.homeValue)} of assets
+              {data.totals.homeDebt > 0 &&
+                ` · ${money(data.totals.homeDebt)} of debt`}
             </span>
           )}
         </span>
@@ -329,6 +331,7 @@ function debtSub(item: NwItem): string {
   }
   if (item.institution) parts.push(item.institution);
   if (item.mask) parts.push(`···${item.mask}`);
+  if (item.isHome) parts.push('Home');
   return parts.join(' · ');
 }
 
@@ -475,6 +478,7 @@ function ManualItemSheet({
           ? { assetGroup, isHome }
           : {
               debtKind,
+              isHome,
               apr: apr === '' ? null : Number(apr),
               limit: limit === '' ? null : Number(limit),
               loanOriginal: loanOriginal === '' ? null : Number(loanOriginal),
@@ -559,20 +563,6 @@ function ManualItemSheet({
               <option value="other">Other</option>
             </select>
           </div>
-          <label className="switch-row" style={{ marginBottom: 12 }}>
-            <span>
-              This is my home
-              <span className="muted" style={{ fontSize: 13, display: 'block' }}>
-                Can be excluded with “Include home”
-              </span>
-            </span>
-            <input
-              type="checkbox"
-              checked={isHome}
-              onChange={(e) => setIsHome(e.target.checked)}
-              aria-label="This is my home"
-            />
-          </label>
         </>
       ) : (
         <>
@@ -622,6 +612,21 @@ function ManualItemSheet({
           )}
         </>
       )}
+
+      <label className="switch-row" style={{ marginBottom: 12 }}>
+        <span>
+          {kind === 'asset' ? 'This is my home' : 'This is my mortgage'}
+          <span className="muted" style={{ fontSize: 13, display: 'block' }}>
+            Excluded when “Include home” is off
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          checked={isHome}
+          onChange={(e) => setIsHome(e.target.checked)}
+          aria-label={kind === 'asset' ? 'This is my home' : 'This is my mortgage'}
+        />
+      </label>
 
       {error && <p className="error">{error}</p>}
       <button className="btn" onClick={save} disabled={saving} style={{ width: '100%' }}>

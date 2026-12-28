@@ -318,6 +318,7 @@ export async function writeSnapshot() {
     debts: totals.debts,
     netWorth: totals.netWorth,
     home: totals.home,
+    homeDebt: totals.homeDebt,
     writtenAt: now(),
   });
 }

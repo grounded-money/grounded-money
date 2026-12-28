@@ -114,6 +114,26 @@ describe('nwAccounts / netWorthView', () => {
     expect(without.assetGroups.flatMap((g) => g.items).map((i) => i.id)).toEqual(['chk']);
   });
 
+  it('includeHome=false removes Plaid mortgages and flagged debts too', () => {
+    const accounts = [
+      acct({ SK: 'chk', type: 'depository', current: 300000 }),
+      acct({ SK: 'house', manual: true, manualKind: 'asset', type: 'other', current: 300000, isHome: true }),
+      acct({ SK: 'mtg', type: 'loan', subtype: 'mortgage', current: 200000 }),
+      acct({ SK: 'car', type: 'loan', subtype: 'auto', current: 15000 }),
+      acct({ SK: 'manual-mtg', manual: true, manualKind: 'debt', type: 'other', debtKind: 'loan', current: 50000, isHome: true }),
+    ];
+    const withHome = netWorthView(accounts, INST, true);
+    const without = netWorthView(accounts, INST, false);
+    // With home: assets 600000, debts 265000 -> netWorth 335000
+    expect(withHome.totals.netWorth).toBe(335000);
+    expect(withHome.totals.homeDebt).toBe(250000);
+    // Without: house + both home debts gone -> netWorth 285000
+    expect(without.totals.netWorth).toBe(285000);
+    expect(without.totals.debts).toBe(15000);
+    const loanItems = without.debtGroups.flatMap((g) => g.items).map((i) => i.id);
+    expect(loanItems).toEqual(['car']);
+  });
+
   it('null balances count as zero but the item still lists', () => {
     const view = netWorthView(
       [acct({ SK: 'm', manual: true, manualKind: 'asset', type: 'other', current: null })],
@@ -132,6 +152,7 @@ describe('snapshotPoint', () => {
       assets: 5000,
       debts: 4000,
       home: 500,
+      homeDebt: 200,
     });
     expect(p).toEqual({
       date: '2026-12-01',
@@ -139,6 +160,7 @@ describe('snapshotPoint', () => {
       debts: 4000,
       netWorth: 1000,
       home: 500,
+      homeDebt: 200,
     });
   });
 
@@ -157,6 +179,7 @@ describe('snapshotPoint', () => {
       debts: 500,
       netWorth: 11500,
       home: 0,
+      homeDebt: 0,
     });
   });
 
@@ -169,12 +192,12 @@ describe('snapshotPoint', () => {
 describe('buildSeries', () => {
   const today = '2026-12-27';
   const points: NwPoint[] = [
-    { date: '2026-10-01', assets: 1, debts: 0, netWorth: 1, home: 0 },
-    { date: '2026-11-15', assets: 2, debts: 1, netWorth: 1, home: 0 },
-    { date: '2026-12-20', assets: 3, debts: 1, netWorth: 2, home: 0 },
-    { date: '2026-12-27', assets: 99, debts: 0, netWorth: 99, home: 0 }, // stale today snapshot
+    { date: '2026-10-01', assets: 1, debts: 0, netWorth: 1, home: 0, homeDebt: 0 },
+    { date: '2026-11-15', assets: 2, debts: 1, netWorth: 1, home: 0, homeDebt: 0 },
+    { date: '2026-12-20', assets: 3, debts: 1, netWorth: 2, home: 0, homeDebt: 0 },
+    { date: '2026-12-27', assets: 99, debts: 0, netWorth: 99, home: 0, homeDebt: 0 }, // stale today snapshot
   ];
-  const live = { assets: 5, debts: 2, netWorth: 3, home: 0 };
+  const live = { assets: 5, debts: 2, netWorth: 3, home: 0, homeDebt: 0 };
 
   it('filters by range floor and appends live today', () => {
     const s1m = buildSeries(points, today, '1M', live, true);
@@ -196,9 +219,9 @@ describe('buildSeries', () => {
 
   it('includeHome subtracts home value per point', () => {
     const pts: NwPoint[] = [
-      { date: '2026-12-01', assets: 310, debts: 10, netWorth: 300, home: 300 },
+      { date: '2026-12-01', assets: 310, debts: 10, netWorth: 300, home: 300, homeDebt: 0 },
     ];
-    const s = buildSeries(pts, today, 'All', { ...live, home: 0 }, false);
+    const s = buildSeries(pts, today, 'All', { ...live, home: 0, homeDebt: 0 }, false);
     expect(s[0].netWorth).toBe(0);
     expect(s[s.length - 1].netWorth).toBe(3);
   });
@@ -207,9 +230,9 @@ describe('buildSeries', () => {
 describe('baseline30 / parseRange', () => {
   it('picks the latest point at or before today-30', () => {
     const points: NwPoint[] = [
-      { date: '2026-11-01', assets: 1, debts: 0, netWorth: 1, home: 0 },
-      { date: '2026-11-20', assets: 2, debts: 0, netWorth: 2, home: 0 },
-      { date: '2026-12-26', assets: 9, debts: 0, netWorth: 9, home: 0 },
+      { date: '2026-11-01', assets: 1, debts: 0, netWorth: 1, home: 0, homeDebt: 0 },
+      { date: '2026-11-20', assets: 2, debts: 0, netWorth: 2, home: 0, homeDebt: 0 },
+      { date: '2026-12-26', assets: 9, debts: 0, netWorth: 9, home: 0, homeDebt: 0 },
     ];
     expect(baseline30(points, '2026-12-27')?.date).toBe('2026-11-20');
     expect(baseline30([], '2026-12-27')).toBeNull();
