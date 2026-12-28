@@ -14,6 +14,12 @@ export interface Account {
   hidden: boolean;
   manual: boolean;
   inNetWorth: boolean;
+  apr?: number | null;
+  loanOriginal?: number | null;
+  isHome?: boolean;
+  manualKind?: 'asset' | 'debt';
+  assetGroup?: 'cash' | 'investments' | 'other';
+  debtKind?: 'credit' | 'loan';
   updatedAt: string;
 }
 

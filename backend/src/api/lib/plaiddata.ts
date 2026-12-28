@@ -7,6 +7,7 @@ import {
 } from '@aws-sdk/client-ssm';
 import { plaid } from './plaid.js';
 import { ddb, ssm, TABLE_NAME } from './aws.js';
+import { nwTotals } from './networth.js';
 import {
   getItem,
   putItem,
@@ -153,6 +154,8 @@ function mapAccount(a: Plaid.AccountBase, itemId: string) {
     current: a.balances.current ?? null,
     available: a.balances.available ?? null,
     limit: a.balances.limit ?? null,
+    apr: null,
+    loanOriginal: null,
     currency: a.balances.iso_currency_code ?? a.balances.unofficial_currency_code ?? 'USD',
     hidden: false,
     manual: false,
@@ -232,20 +235,64 @@ export async function refreshItemLiabilities(itemId: string) {
   if (!accessToken) return;
   const api = await plaid();
   const res = await api.liabilities.get({ access_token: accessToken });
+  const liab = res.liabilities;
   const credit = new Map(
-    (res.liabilities?.credit ?? []).map((c) => [c.account_id, c] as const),
+    (liab?.credit ?? []).map((c) => [c.account_id, c] as const),
   );
-  for (const a of res.accounts) {
-    const liab = credit.get(a.account_id);
-    if (!liab) continue;
-    await updateItem('ACCT', a.account_id, {
-      statementBalance: liab.last_statement_balance ?? null,
-      minimumPayment: liab.minimum_payment_amount ?? null,
-      nextPaymentDueDate: liab.next_payment_due_date ?? null,
-      lastPaymentAmount: liab.last_payment_amount ?? null,
-      lastPaymentDate: liab.last_payment_date ?? null,
-      liabilityUpdatedAt: now(),
+  // APR and original principal for closed-end loans, mortgages, student
+  // loans and lines of credit (all report under different liability lists).
+  const loanInfo = new Map<
+    string,
+    { apr: number | null; loanOriginal: number | null }
+  >();
+  const addLoan = (
+    accountId: string | null | undefined,
+    apr: number | null | undefined,
+    original: number | null | undefined,
+  ) => {
+    if (!accountId) return;
+    loanInfo.set(accountId, {
+      apr: typeof apr === 'number' ? apr : null,
+      loanOriginal: typeof original === 'number' ? original : null,
     });
+  };
+  for (const l of liab?.loan ?? []) {
+    addLoan(l.account_id, l.interest_rate?.percentage, l.origination_principal_amount);
+  }
+  for (const l of liab?.mortgage ?? []) {
+    addLoan(l.account_id, l.interest_rate?.percentage, l.origination_principal_amount);
+  }
+  for (const l of liab?.student ?? []) {
+    addLoan(l.account_id, l.interest_rate_percentage, l.origination_principal_amount);
+  }
+  for (const l of liab?.line_of_credit ?? []) {
+    const aprs = l.aprs ?? [];
+    const purchase = aprs.find((x) => x.apr_type === 'purchase_apr') ?? aprs[0];
+    addLoan(l.account_id, purchase?.apr_percentage ?? l.interest_rate?.percentage, null);
+  }
+  for (const a of res.accounts) {
+    const card = credit.get(a.account_id);
+    const loan = loanInfo.get(a.account_id);
+    if (!card && !loan) continue;
+    const updates: Record<string, unknown> = { liabilityUpdatedAt: now() };
+    if (card) {
+      const aprs = card.aprs ?? [];
+      const purchase =
+        aprs.find((x) => x.apr_type === 'purchase_apr') ?? aprs[0];
+      Object.assign(updates, {
+        statementBalance: card.last_statement_balance ?? null,
+        minimumPayment: card.minimum_payment_amount ?? null,
+        nextPaymentDueDate: card.next_payment_due_date ?? null,
+        lastPaymentAmount: card.last_payment_amount ?? null,
+        lastPaymentDate: card.last_payment_date ?? null,
+        apr: purchase?.apr_percentage ?? null,
+      });
+    }
+    if (loan) {
+      updates.apr = loan.apr;
+      updates.loanOriginal = loan.loanOriginal;
+    }
+    await updateItem('ACCT', a.account_id, updates);
   }
 }
 
@@ -262,10 +309,15 @@ export async function writeSnapshot() {
       itemId: a.itemId,
     };
   }
+  const totals = nwTotals(accounts);
   await putItem({
     PK: `SNAP#${year}`,
     SK: date,
     balances,
+    assets: totals.assets,
+    debts: totals.debts,
+    netWorth: totals.netWorth,
+    home: totals.home,
     writtenAt: now(),
   });
 }

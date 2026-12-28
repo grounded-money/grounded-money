@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Info, Plus, RefreshCw } from 'lucide-react';
 import { getAccounts, refreshBalances } from '../api/plaid';
 import { getBudgets, type BudgetsResponse } from '../api/budgets';
+import { getNetWorth, type NetWorthResponse } from '../api/networth';
 import { getCategories, getTransactions } from '../api/transactions';
 import {
   PlaidLinkHost,
   usePlaidLinkFlow,
 } from '../plaid/usePlaidLinkFlow';
 import { CategoryIcon } from '../components/CategoryIcon';
+import { AreaChart } from '../components/charts';
 import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
 import { formatMoney, timeAgo, currentMonthNY, shiftMonth, todayNY } from '../utils/format';
@@ -85,10 +87,12 @@ export function Home({
   onSeeAll,
   onReview,
   onOpenBudgets,
+  onOpenNetWorth,
 }: {
   onSeeAll?: () => void;
   onReview?: () => void;
   onOpenBudgets?: () => void;
+  onOpenNetWorth?: () => void;
 }) {
   const [data, setData] = useState<AccountsResponse | null>(null);
   const [recent, setRecent] = useState<Transaction[]>([]);
@@ -103,18 +107,20 @@ export function Home({
   const [showCashInfo, setShowCashInfo] = useState(false);
   const [detail, setDetail] = useState<Transaction | null>(null);
   const [budget, setBudget] = useState<BudgetsResponse | null>(null);
+  const [netWorth, setNetWorth] = useState<NetWorthResponse | null>(null);
 
   const load = useCallback(async () => {
     try {
       // Recent activity only needs the current + previous month — fetching
       // 'all' would read every transaction partition on each home load.
       const month = currentMonthNY();
-      const [accounts, curTxns, prevTxns, cats, bud] = await Promise.all([
+      const [accounts, curTxns, prevTxns, cats, bud, nw] = await Promise.all([
         getAccounts(),
         getTransactions({ month, limit: 5 }),
         getTransactions({ month: shiftMonth(month, -1), limit: 5 }),
         getCategories(),
         getBudgets(month).catch(() => null),
+        getNetWorth('1M', true).catch(() => null),
       ]);
       setData(accounts);
       setRecent(
@@ -125,6 +131,7 @@ export function Home({
       setReviewCount(curTxns.reviewCount);
       setCategories(cats.categories);
       setBudget(bud);
+      setNetWorth(nw);
       setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : "Can't reach your data.");
@@ -173,6 +180,7 @@ export function Home({
     const map = new Map<GroupKey, Account[]>();
     for (const g of GROUPS) map.set(g.key, []);
     for (const a of data?.accounts ?? []) {
+      if (a.manual) continue; // manual net-worth items live on the Net worth screen
       map.get(groupOf(a))!.push(a);
     }
     return map;
@@ -459,6 +467,10 @@ export function Home({
         </div>
       </div>
 
+      {netWorth && (
+        <NetWorthCard netWorth={netWorth} onOpen={onOpenNetWorth} />
+      )}
+
       {budget && <BudgetCard budget={budget} onOpen={onOpenBudgets} />}
 
       <div className="card" style={{ marginTop: 12 }}>
@@ -637,6 +649,71 @@ function BudgetCard({
             ${Math.max(0, Math.round(t.left / 100 / budget.daysLeft))} a day
           </span>
         )}
+      </div>
+    </button>
+  );
+}
+
+function NetWorthCard({
+  netWorth,
+  onOpen,
+}: {
+  netWorth: NetWorthResponse;
+  onOpen?: () => void;
+}) {
+  const change = netWorth.change30.netWorth;
+  const good = change == null ? null : change > 0;
+  return (
+    <button
+      className="card"
+      onClick={onOpen}
+      style={{
+        display: 'block',
+        width: '100%',
+        textAlign: 'left',
+        marginTop: 12,
+        padding: 16,
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'baseline',
+        }}
+      >
+        <span style={{ fontWeight: 600, fontSize: 15 }}>Net worth</span>
+        <span
+          style={{
+            fontSize: 13,
+            color:
+              good == null ? 'var(--muted)' : good ? 'var(--good)' : 'var(--warn)',
+          }}
+        >
+          {change == null
+            ? '—'
+            : `${change > 0 ? '+' : change < 0 ? '−' : ''}${formatMoney(Math.abs(change), { cents: true })} in 30 days`}
+        </span>
+      </div>
+      <div style={{ fontSize: 30, fontWeight: 700, margin: '6px 0 8px' }}>
+        {formatMoney(netWorth.totals.netWorth)}
+      </div>
+      <AreaChart
+        values={netWorth.series.map((p) => p.netWorth)}
+        height={72}
+        ariaLabel="Net worth over the last 30 days"
+      />
+      <div
+        className="muted"
+        style={{
+          display: 'flex',
+          justifyContent: 'flex-end',
+          fontSize: 13,
+          marginTop: 6,
+          color: 'var(--accent)',
+        }}
+      >
+        View net worth
       </div>
     </button>
   );

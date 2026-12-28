@@ -24,6 +24,7 @@ interface ScreenProps {
   onSeeAll?: () => void;
   onReview?: () => void;
   onOpenBudgets?: () => void;
+  onOpenNetWorth?: () => void;
   reviewOnly?: boolean;
   onExitReview?: () => void;
 }
@@ -66,6 +67,10 @@ function Shell() {
     setMoreView('budgets');
     setTab('more');
   };
+  const onOpenNetWorth = () => {
+    setMoreView('networth');
+    setTab('more');
+  };
   return (
     <div className="app">
       <div className="app-main-column">
@@ -94,6 +99,7 @@ function Shell() {
               onSeeAll={onSeeAll}
               onReview={onReview}
               onOpenBudgets={onOpenBudgets}
+              onOpenNetWorth={onOpenNetWorth}
               reviewOnly={activityReview}
               onExitReview={() => setActivityReview(false)}
             />

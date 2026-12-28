@@ -181,6 +181,94 @@ export function BarChart({
   );
 }
 
+/**
+ * Filled line/area chart with horizontal gridlines. Handles empty, single
+ * point, flat and negative series.
+ */
+export function AreaChart({
+  values,
+  height = 120,
+  color = 'var(--accent)',
+  gridlines = 4,
+  ariaLabel = 'Trend',
+}: {
+  values: number[];
+  height?: number;
+  color?: string;
+  gridlines?: number;
+  ariaLabel?: string;
+}) {
+  const W = 360;
+  const padX = 2;
+  const padTop = 10;
+  const padBottom = 6;
+  const plotH = height - padTop - padBottom;
+
+  if (values.length === 0) {
+    return (
+      <p className="muted" style={{ margin: '8px 0', fontSize: 13 }}>
+        Builds as data comes in.
+      </p>
+    );
+  }
+
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  if (min === max) {
+    const pad = Math.abs(max) > 0 ? Math.abs(max) * 0.05 : 1;
+    min -= pad;
+    max += pad;
+  }
+  const span = max - min;
+  const x = (i: number) =>
+    values.length === 1
+      ? W / 2
+      : padX + (i / (values.length - 1)) * (W - padX * 2);
+  const y = (v: number) => padTop + (1 - (v - min) / span) * plotH;
+
+  const pts = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+  const line = pts.join(' ');
+  const area = `${padX},${padTop + plotH} ${line} ${W - padX},${padTop + plotH}`;
+  const lastX = values.length === 1 ? W / 2 : W - padX;
+  const lastY = y(values[values.length - 1]);
+
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${height}`}
+      preserveAspectRatio="none"
+      style={{ width: '100%', height, display: 'block' }}
+      role="img"
+      aria-label={ariaLabel}
+    >
+      {Array.from({ length: gridlines }, (_, i) => {
+        const gy = padTop + (plotH * i) / (gridlines - 1);
+        return (
+          <line
+            key={i}
+            x1={0}
+            x2={W}
+            y1={gy}
+            y2={gy}
+            stroke="var(--line)"
+            strokeWidth="1"
+            opacity="0.5"
+          />
+        );
+      })}
+      <polygon points={area} fill={color} opacity="0.15" />
+      <polyline
+        points={line}
+        fill="none"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+      <circle cx={lastX} cy={lastY} r="3.5" fill={color} />
+    </svg>
+  );
+}
+
 /** Tiny bar strip for watch-list sparklines. Tappable when onSelect given. */
 export function SparkBars({
   values,

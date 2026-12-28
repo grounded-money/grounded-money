@@ -65,6 +65,13 @@ import {
   RecError,
   updateRecurring,
 } from './lib/recurring.js';
+import {
+  createManualItem,
+  deleteManualItem,
+  getNetWorth,
+  NetWorthError,
+  updateManualItem,
+} from './lib/networth.js';
 
 type Auth = { sub: string; email?: string };
 type Params = Record<string, string>;
@@ -215,21 +222,84 @@ const authedRoutes: Route[] = [
   },
 
   {
+    method: 'POST',
+    pattern: compile('/accounts'),
+    handler: async (_e, _a, body) => {
+      try {
+        return ok(await createManualItem(body));
+      } catch (e) {
+        if (e instanceof NetWorthError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
+  },
+
+  {
     method: 'PATCH',
     pattern: compile('/accounts/{id}'),
     handler: async (_e, _a, body, params) => {
-      const nickname = body.nickname;
-      if (typeof nickname !== 'string') {
-        return errors(400, ['nickname is required']);
+      const MANUAL_FIELDS = [
+        'name',
+        'amount',
+        'current',
+        'assetGroup',
+        'debtKind',
+        'apr',
+        'limit',
+        'loanOriginal',
+        'isHome',
+        'inNetWorth',
+      ];
+      const hasManual = MANUAL_FIELDS.some((k) => k in body);
+      const hasNickname = typeof body.nickname === 'string';
+      if (!hasManual && !hasNickname) {
+        return errors(400, ['nothing to update']);
       }
       try {
-        return ok(await renameAccount(params.id, nickname));
+        const renamed = hasNickname
+          ? await renameAccount(params.id, body.nickname as string)
+          : null;
+        if (hasManual) {
+          return ok(await updateManualItem(params.id, body));
+        }
+        return ok(renamed ?? { ok: true });
       } catch (e) {
+        if (e instanceof NetWorthError) {
+          return errors(e.message === 'Account not found' ? 404 : 400, [
+            e.message,
+          ]);
+        }
         return errors(
           e instanceof Error && e.message === 'Account not found' ? 404 : 500,
-          [e instanceof Error ? e.message : 'Rename failed'],
+          [e instanceof Error ? e.message : 'Update failed'],
         );
       }
+    },
+  },
+
+  {
+    method: 'DELETE',
+    pattern: compile('/accounts/{id}'),
+    handler: async (_e, _a, _b, params) => {
+      try {
+        return ok(await deleteManualItem(params.id));
+      } catch (e) {
+        if (e instanceof NetWorthError) {
+          return errors(e.message === 'Account not found' ? 404 : 400, [
+            e.message,
+          ]);
+        }
+        throw e;
+      }
+    },
+  },
+
+  {
+    method: 'GET',
+    pattern: compile('/networth'),
+    handler: async (event) => {
+      const qp = event.queryStringParameters ?? {};
+      return ok(await getNetWorth(qp.range, qp.includeHome), event);
     },
   },
 
