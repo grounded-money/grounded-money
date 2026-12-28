@@ -6,6 +6,7 @@ import { ImportExport } from './ImportExport';
 import { Budgets } from './Budgets';
 import { WatchLists } from './WatchLists';
 import { NetWorth } from './NetWorth';
+import { Goals } from './Goals';
 
 export type MoreView =
   | 'menu'
@@ -14,9 +15,10 @@ export type MoreView =
   | 'import'
   | 'budgets'
   | 'watchlists'
-  | 'networth';
+  | 'networth'
+  | 'goals';
 
-const menuItems = ['Goals and funds', 'Alerts'];
+const menuItems = ['Alerts'];
 
 export function More({
   view,
@@ -46,6 +48,14 @@ export function More({
   if (view === 'networth') {
     return <NetWorth onBack={() => setView('menu')} />;
   }
+  if (view === 'goals') {
+    return (
+      <Goals
+        onBack={() => setView('menu')}
+        onOpenBudgets={() => setView('budgets')}
+      />
+    );
+  }
 
   return (
     <section className="more-page" aria-label="More">
@@ -64,6 +74,10 @@ export function More({
         </button>
         <button className="more-menu-item" onClick={() => setView('networth')}>
           <span>Net worth</span>
+          <ChevronRight size={20} aria-hidden />
+        </button>
+        <button className="more-menu-item" onClick={() => setView('goals')}>
+          <span>Goals and funds</span>
           <ChevronRight size={20} aria-hidden />
         </button>
         <button className="more-menu-item" onClick={() => setView('linked')}>

@@ -13,12 +13,26 @@ export interface BudgetRow {
   left: number | null; // cents
 }
 
+export interface FundRow {
+  categoryId: string;
+  name: string;
+  icon: string;
+  color: string;
+  saved: number; // cents
+  spent: number; // cents
+  contributions: number; // cents
+  monthlyContribution: number; // cents
+  target: number | null; // cents
+  fundStart: string | null; // YYYY-MM
+}
+
 export interface BudgetsResponse {
   month: string;
   income: number | null;
   incomeActual: number;
   daysLeft: number;
   categories: BudgetRow[];
+  funds: FundRow[];
   totals: {
     limit: number;
     spent: number;

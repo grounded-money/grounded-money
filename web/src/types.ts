@@ -75,6 +75,10 @@ export interface Category {
   icon: string;
   color: string;
   hidden?: boolean;
+  fund?: boolean;
+  fundTarget?: number | null; // cents
+  fundMonthly?: number | null; // cents
+  fundStart?: string | null; // YYYY-MM
 }
 
 export interface RuleActions {

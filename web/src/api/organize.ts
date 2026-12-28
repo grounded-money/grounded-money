@@ -6,13 +6,27 @@ export function createCategory(body: {
   group: string;
   icon?: string;
   color?: string;
+  fund?: boolean;
+  fundTarget?: number | null; // cents
+  fundMonthly?: number | null; // cents
+  fundStart?: string | null; // YYYY-MM
 }) {
   return api<Category>('/categories', { method: 'POST', body });
 }
 
 export function updateCategory(
   id: string,
-  body: { name?: string; hidden?: boolean; icon?: string; color?: string; group?: string },
+  body: {
+    name?: string;
+    hidden?: boolean;
+    icon?: string;
+    color?: string;
+    group?: string;
+    fund?: boolean;
+    fundTarget?: number | null;
+    fundMonthly?: number | null;
+    fundStart?: string | null;
+  },
 ) {
   return api<{ ok: boolean }>(`/categories/${encodeURIComponent(id)}`, {
     method: 'PATCH',

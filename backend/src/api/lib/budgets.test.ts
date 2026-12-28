@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { effective, spendByCategory } from './budgets.js';
+import {
+  effective,
+  fundActiveIn,
+  fundView,
+  isFundCat,
+  spendByCategory,
+} from './budgets.js';
+import type { Category } from './categories.js';
 
 const GROUPS = new Map([
   ['groceries', 'spending'],
@@ -70,5 +77,74 @@ describe('effective', () => {
     expect(effective(records, 'groceries', '2026-01')).toBe(15000);
     expect(effective(records, 'groceries', '2025-09')).toBeNull();
     expect(effective(records, 'INCOME', '2025-12')).toBe(500000);
+  });
+});
+
+describe('funds', () => {
+  const fundCat = {
+    id: 'car-repair',
+    name: 'Car repair',
+    group: 'spending',
+    icon: 'wrench',
+    color: '#8FA8FF',
+    fund: true,
+    fundMonthly: 5000, // $50/mo
+    fundTarget: 60000, // $600
+    fundStart: '2026-10',
+  } as Category;
+
+  it('isFundCat only matches fund-flagged categories', () => {
+    expect(isFundCat(fundCat)).toBe(true);
+    expect(isFundCat({ ...fundCat, fund: false })).toBe(false);
+    expect(isFundCat({ id: 'x' } as Category)).toBe(false);
+  });
+
+  it('saved = contributions since start minus spending in the category', () => {
+    const spend = new Map([
+      ['2026-10', 12000],
+      ['2026-12', 3000],
+    ]);
+    // Oct, Nov, Dec = 3 contributions of $50 = $150; spend $150 -> saved $0
+    const v = fundView(fundCat, spend, '2026-12');
+    expect(v.contributions).toBe(15000);
+    expect(v.spent).toBe(15000);
+    expect(v.saved).toBe(0);
+    expect(v.monthlyContribution).toBe(5000);
+    expect(v.target).toBe(60000);
+  });
+
+  it('spending drops the balance without touching other categories', () => {
+    const spend = new Map([['2026-11', 8000]]);
+    const v = fundView(fundCat, spend, '2026-11');
+    // Oct + Nov contributions = $100, minus $80 spent = $20 saved
+    expect(v.saved).toBe(2000);
+    expect(v.spent).toBe(8000);
+  });
+
+  it('fundStart in the future contributes nothing yet', () => {
+    const v = fundView(
+      { ...fundCat, fundStart: '2027-01' },
+      new Map([['2026-12', 9999]]),
+      '2026-12',
+    );
+    expect(v.contributions).toBe(0);
+    expect(v.spent).toBe(0);
+    expect(v.saved).toBe(0);
+  });
+
+  it('missing fundStart counts from the viewed month only', () => {
+    const v = fundView(
+      { ...fundCat, fundStart: null },
+      new Map(),
+      '2026-12',
+    );
+    expect(v.contributions).toBe(5000);
+    expect(v.saved).toBe(5000);
+  });
+
+  it('fundActiveIn gates the budget contribution by start month', () => {
+    expect(fundActiveIn(fundCat, '2026-09')).toBe(false);
+    expect(fundActiveIn(fundCat, '2026-10')).toBe(true);
+    expect(fundActiveIn({ ...fundCat, fundStart: null }, '2020-01')).toBe(true);
   });
 });

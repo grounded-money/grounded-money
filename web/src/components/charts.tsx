@@ -329,6 +329,171 @@ export function SparkBars({
   );
 }
 
+function parseDay(d: string) {
+  const [y, m, dd] = d.split('-').map(Number);
+  return Date.UTC(y, m - 1, dd);
+}
+
+/**
+ * Goal progress chart: solid actual saved, dashed planned path from start
+ * to target, and a dotted projection at the pace saved so far.
+ * All amounts in cents.
+ */
+export function GoalChart({
+  points,
+  target,
+  startDate,
+  targetDate,
+  height = 140,
+}: {
+  points: { date: string; saved: number }[];
+  target: number; // cents
+  startDate: string;
+  targetDate: string;
+  height?: number;
+}) {
+  const W = 360;
+  const padX = 4;
+  const padTop = 12;
+  const padBottom = 20;
+  const plotH = height - padTop - padBottom;
+
+  const actual = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of points) m.set(p.date, p.saved);
+    return m;
+  }, [points]);
+
+  const dates = useMemo(() => {
+    const set = new Set<string>([startDate, targetDate, ...actual.keys()]);
+    return [...set].sort();
+  }, [startDate, targetDate, actual]);
+
+  const span = Math.max(parseDay(targetDate) - parseDay(startDate), 1);
+  const plannedAt = (d: string) =>
+    Math.round(
+      (target * Math.min(1, Math.max(0, (parseDay(d) - parseDay(startDate)) / span))),
+    );
+
+  // Projection: last actual point extended to the target date at the
+  // average daily pace earned since the goal started.
+  const projection = useMemo(() => {
+    const actualDates = dates.filter((d) => actual.has(d) && d <= targetDate);
+    if (actualDates.length === 0) return new Map<string, number>();
+    const last = actualDates[actualDates.length - 1];
+    const lastSaved = actual.get(last) ?? 0;
+    const elapsed = Math.max(1, parseDay(last) - parseDay(startDate));
+    const perDay = Math.max(0, lastSaved / elapsed);
+    const out = new Map<string, number>();
+    for (const d of dates) {
+      if (d <= last || d > targetDate) continue;
+      out.set(d, lastSaved + perDay * (parseDay(d) - parseDay(last)));
+    }
+    return out;
+  }, [dates, actual, startDate, targetDate]);
+
+  const maxVal = Math.max(
+    target,
+    ...dates.map((d) => actual.get(d) ?? 0),
+    ...[...projection.values()],
+    1,
+  );
+
+  const x = (i: number) =>
+    dates.length === 1
+      ? W / 2
+      : padX + (i / (dates.length - 1)) * (W - padX * 2);
+  const y = (v: number) => padTop + (1 - Math.max(0, v) / maxVal) * plotH;
+
+  const lineFor = (fn: (d: string) => number | null) => {
+    const pts: string[] = [];
+    dates.forEach((d, i) => {
+      const v = fn(d);
+      if (v !== null) pts.push(`${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+    });
+    return pts.join(' ');
+  };
+
+  const plannedLine = lineFor((d) => plannedAt(d));
+  const actualLine = lineFor((d) => (actual.has(d) ? actual.get(d)! : null));
+  const projLine = lineFor((d) => projection.get(d) ?? null);
+
+  const targetIdx = dates.indexOf(targetDate);
+  const fmtLabel = (d: string) =>
+    new Date(parseDay(d)).toLocaleDateString('en-US', {
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${height}`}
+      preserveAspectRatio="none"
+      style={{ width: '100%', height, display: 'block' }}
+      role="img"
+      aria-label="Saved versus planned goal progress"
+    >
+      {plannedLine && (
+        <polyline
+          points={plannedLine}
+          fill="none"
+          stroke="var(--prior)"
+          strokeWidth="1.5"
+          strokeDasharray="5 4"
+        />
+      )}
+      {projLine && (
+        <polyline
+          points={projLine}
+          fill="none"
+          stroke="var(--accent)"
+          strokeWidth="1.5"
+          strokeDasharray="1 4"
+          opacity="0.7"
+        />
+      )}
+      {actualLine && (
+        <polyline
+          points={actualLine}
+          fill="none"
+          stroke="var(--accent)"
+          strokeWidth="2"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      )}
+      {targetIdx >= 0 && (
+        <circle
+          cx={x(targetIdx)}
+          cy={y(target)}
+          r="4"
+          fill="none"
+          stroke="var(--prior)"
+          strokeWidth="1.5"
+        />
+      )}
+      <text
+        x={padX}
+        y={height - 4}
+        fontSize="10"
+        fill="var(--muted)"
+      >
+        {fmtLabel(startDate)}
+      </text>
+      <text
+        x={W - padX}
+        y={height - 4}
+        textAnchor="end"
+        fontSize="10"
+        fill="var(--muted)"
+      >
+        {fmtLabel(targetDate)}
+      </text>
+    </svg>
+  );
+}
+
 /** Paired income/spend mini bars for the period picker. */
 export function MiniPair({ income, spend }: { income: number; spend: number }) {
   const max = Math.max(income, spend, 1);

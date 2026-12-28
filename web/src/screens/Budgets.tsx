@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { getBudgets, putBudgets, type BudgetsResponse } from '../api/budgets';
+import { ChevronLeft, ChevronRight, PiggyBank, Plus } from 'lucide-react';
+import {
+  getBudgets,
+  putBudgets,
+  type BudgetsResponse,
+  type FundRow,
+} from '../api/budgets';
+import { createCategory, updateCategory } from '../api/organize';
 import { getCategories, getTransactions } from '../api/transactions';
 import { Sheet } from '../components/Sheet';
 import { CategoryIcon } from '../components/CategoryIcon';
@@ -22,6 +28,7 @@ export function Budgets({ onBack }: { onBack?: () => void }) {
   const [selected, setSelected] = useState<{
     row: BudgetsResponse['categories'][number];
   } | null>(null);
+  const [fundEditor, setFundEditor] = useState<FundRow | 'new' | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -189,6 +196,38 @@ export function Budgets({ onBack }: { onBack?: () => void }) {
               />
             ))}
           </div>
+
+          <div className="card" style={{ padding: '4px 16px', marginTop: 12 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                padding: '10px 0 4px',
+              }}
+            >
+              <PiggyBank size={18} style={{ color: 'var(--accent)', marginRight: 8 }} />
+              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, flex: 1 }}>
+                Irregular expense funds
+              </h3>
+              <button
+                className="icon-btn"
+                aria-label="Add fund"
+                onClick={() => setFundEditor('new')}
+                style={{ color: 'var(--accent)' }}
+              >
+                <Plus size={20} />
+              </button>
+            </div>
+            {(data.funds ?? []).length === 0 && (
+              <p className="muted" style={{ margin: '4px 0 10px', fontSize: 13 }}>
+                Set aside money each month for big occasional costs — car
+                repairs, holidays, vet bills.
+              </p>
+            )}
+            {(data.funds ?? []).map((f) => (
+              <FundRowItem key={f.categoryId} fund={f} onClick={() => setFundEditor(f)} />
+            ))}
+          </div>
         </>
       )}
 
@@ -210,7 +249,230 @@ export function Budgets({ onBack }: { onBack?: () => void }) {
           onChanged={load}
         />
       )}
+      {fundEditor && (
+        <FundEditor
+          fund={fundEditor === 'new' ? null : fundEditor}
+          defaultStart={month}
+          onClose={() => setFundEditor(null)}
+          onSaved={() => {
+            setFundEditor(null);
+            load();
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+function FundRowItem({ fund, onClick }: { fund: FundRow; onClick: () => void }) {
+  const pct =
+    fund.target != null && fund.target > 0
+      ? Math.min(100, (fund.saved / fund.target) * 100)
+      : null;
+  return (
+    <button
+      onClick={onClick}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        padding: '10px 0',
+        borderBottom: '1px solid var(--line)',
+        minHeight: 48,
+        width: '100%',
+        textAlign: 'left',
+      }}
+    >
+      <CategoryIcon icon={fund.icon} color={fund.color} size={34} />
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: 'block', fontSize: 15 }}>{fund.name}</span>
+        <span className="muted" style={{ fontSize: 12 }}>
+          {formatMoney(fund.monthlyContribution, { cents: true })} a month
+          {fund.target != null &&
+            ` · target ${formatMoney(fund.target, { cents: true })}`}
+        </span>
+        {pct != null && (
+          <span
+            style={{
+              display: 'block',
+              height: 4,
+              borderRadius: 2,
+              background: 'var(--bg)',
+              marginTop: 4,
+              overflow: 'hidden',
+            }}
+          >
+            <span
+              style={{
+                display: 'block',
+                height: '100%',
+                width: `${pct}%`,
+                background: 'var(--accent)',
+                borderRadius: 2,
+              }}
+            />
+          </span>
+        )}
+      </span>
+      <span style={{ fontWeight: 600, fontSize: 14 }}>
+        {formatMoney(fund.saved, { cents: true })} saved
+      </span>
+    </button>
+  );
+}
+
+// ---------------- Fund editor ----------------
+
+function FundEditor({
+  fund,
+  defaultStart,
+  onClose,
+  onSaved,
+}: {
+  fund: FundRow | null;
+  defaultStart: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [name, setName] = useState(fund?.name ?? '');
+  const [monthly, setMonthly] = useState(
+    fund ? (fund.monthlyContribution / 100).toFixed(2) : '',
+  );
+  const [target, setTarget] = useState(
+    fund?.target != null ? (fund.target / 100).toFixed(2) : '',
+  );
+  const [start, setStart] = useState(fund?.fundStart ?? defaultStart);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const toCents = (v: string) => {
+    const n = v.trim() === '' ? null : parseFloat(v);
+    if (n !== null && (!Number.isFinite(n) || n < 0)) return 'invalid';
+    return n === null ? null : Math.round(n * 100);
+  };
+
+  const save = async () => {
+    const fundMonthly = toCents(monthly);
+    const fundTarget = toCents(target);
+    if (fundMonthly === 'invalid' || fundTarget === 'invalid') {
+      setError('Amounts must be non-negative numbers');
+      return;
+    }
+    if (!name.trim()) {
+      setError('Name is required');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      if (fund) {
+        await updateCategory(fund.categoryId, {
+          name: name.trim(),
+          fundMonthly,
+          fundTarget,
+          fundStart: start || null,
+        });
+      } else {
+        await createCategory({
+          name: name.trim(),
+          group: 'spending',
+          icon: 'piggy-bank',
+          color: '#8FA8FF',
+          fund: true,
+          fundMonthly,
+          fundTarget,
+          fundStart: start || null,
+        });
+      }
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save');
+      setSaving(false);
+    }
+  };
+
+  const stopFund = async () => {
+    if (!fund) return;
+    setSaving(true);
+    setError('');
+    try {
+      await updateCategory(fund.categoryId, { fund: false });
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Sheet title={fund ? 'Edit fund' : 'New fund'} onClose={onClose}>
+      <div className="field">
+        <label htmlFor="fund-name">Name</label>
+        <input
+          id="fund-name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. Car repairs"
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="fund-monthly">Monthly contribution ($)</label>
+        <input
+          id="fund-monthly"
+          inputMode="decimal"
+          value={monthly}
+          onChange={(e) => setMonthly(e.target.value)}
+          placeholder="50.00"
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="fund-target">Target amount ($, optional)</label>
+        <input
+          id="fund-target"
+          inputMode="decimal"
+          value={target}
+          onChange={(e) => setTarget(e.target.value)}
+          placeholder="600.00"
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="fund-start">Saving since (month)</label>
+        <input
+          id="fund-start"
+          type="month"
+          value={start}
+          onChange={(e) => setStart(e.target.value)}
+        />
+      </div>
+      {fund && (
+        <p className="muted" style={{ fontSize: 13 }}>
+          {formatMoney(fund.saved, { cents: true })} saved so far
+          {fund.spent > 0 &&
+            ` · ${formatMoney(fund.spent, { cents: true })} spent from this fund`}
+          . Spending in this category comes out of the fund, not your monthly
+          budget.
+        </p>
+      )}
+      {!fund && (
+        <p className="muted" style={{ fontSize: 13 }}>
+          Transactions you categorize here count as spending from the fund.
+        </p>
+      )}
+      {error && <p className="error">{error}</p>}
+      <button className="btn" onClick={save} disabled={saving}>
+        {saving ? 'Saving…' : fund ? 'Save fund' : 'Add fund'}
+      </button>
+      {fund && (
+        <button
+          className="btn btn-secondary"
+          onClick={stopFund}
+          disabled={saving}
+          style={{ marginTop: 8 }}
+        >
+          Stop being a fund
+        </button>
+      )}
+    </Sheet>
   );
 }
 
@@ -413,10 +675,14 @@ export function ManageBudget({
 
   const spendingCats = current?.categories.filter((c) => c.group === 'spending') ?? [];
   const bills = current?.categories.find((c) => c.group === 'bills');
-  const totalLimit = Object.values(limits).reduce(
-    (t, v) => t + (v.trim() === '' ? 0 : parseFloat(v) || 0),
-    0,
-  );
+  const fundTotal = (current?.funds ?? [])
+    .filter((f) => !f.fundStart || f.fundStart <= month)
+    .reduce((t, f) => t + f.monthlyContribution, 0);
+  const totalLimit =
+    Object.values(limits).reduce(
+      (t, v) => t + (v.trim() === '' ? 0 : parseFloat(v) || 0),
+      0,
+    ) + fundTotal / 100;
   const incNum = income.trim() === '' ? 0 : parseFloat(income) || 0;
   const leftForSavings = incNum - totalLimit;
 
@@ -456,6 +722,28 @@ export function ManageBudget({
               onChange={(v) => setLimits({ ...limits, [c.key]: v })}
             />
           ))}
+          {fundTotal > 0 && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                padding: '8px 0',
+                borderBottom: '1px solid var(--line)',
+              }}
+            >
+              <span style={{ flex: 1 }}>
+                <span style={{ display: 'block', fontSize: 15 }}>
+                  Irregular expense funds
+                </span>
+                <span className="muted" style={{ fontSize: 12 }}>
+                  Set per fund on the Budgets screen
+                </span>
+              </span>
+              <span style={{ fontWeight: 600 }}>
+                {formatMoney(fundTotal, { cents: true })}
+              </span>
+            </div>
+          )}
 
           <div
             style={{

@@ -6,6 +6,13 @@ export interface Category {
   group: CategoryGroup;
   icon: string;
   color: string;
+  /** Irregular-expense fund: monthly contribution accrues into `saved`. */
+  fund?: boolean;
+  /** Fund target and monthly contribution, integer cents. */
+  fundTarget?: number | null;
+  fundMonthly?: number | null;
+  /** First month (YYYY-MM) contributions count toward the fund. */
+  fundStart?: string | null;
 }
 
 const c = (
@@ -103,6 +110,52 @@ export function isSeedCategory(id: string) {
   return SEED_CATEGORIES.some((c) => c.id === id);
 }
 
+const FUND_KEYS = ['fund', 'fundTarget', 'fundMonthly', 'fundStart'] as const;
+
+function fundFields(v: unknown): Partial<Category> {
+  const o = v as Record<string, unknown> | undefined;
+  if (!o) return {};
+  const out: Partial<Category> = {};
+  for (const k of FUND_KEYS) {
+    if (o[k] !== undefined) (out as Record<string, unknown>)[k] = o[k];
+  }
+  return out;
+}
+
+const FUND_MONTH_RE = /^\d{4}-\d{2}$/;
+
+/** Validate fund fields from a request body; returns normalized updates. */
+export function checkFundFields(body: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  const cents = (v: unknown, field: string) => {
+    if (v === null || v === '') return null;
+    const n = typeof v === 'number' ? v : Number(v);
+    if (!Number.isInteger(n) || n < 0) {
+      throw new CategoryError(`${field} must be a non-negative integer (cents)`);
+    }
+    return n;
+  };
+  if (body.fundTarget !== undefined) {
+    out.fundTarget = cents(body.fundTarget, 'fundTarget');
+  }
+  if (body.fundMonthly !== undefined) {
+    out.fundMonthly = cents(body.fundMonthly, 'fundMonthly');
+  }
+  if (body.fundStart !== undefined) {
+    if (body.fundStart === null || body.fundStart === '') {
+      out.fundStart = null;
+    } else if (
+      typeof body.fundStart === 'string' &&
+      FUND_MONTH_RE.test(body.fundStart)
+    ) {
+      out.fundStart = body.fundStart;
+    } else {
+      throw new CategoryError('fundStart must be YYYY-MM');
+    }
+  }
+  return out;
+}
+
 export async function listCategories(): Promise<Category[]> {
   const [custom, overrides] = await Promise.all([
     queryAll('CAT'),
@@ -113,7 +166,7 @@ export async function listCategories(): Promise<Category[]> {
   );
   const seeds = SEED_CATEGORIES.map((c) => {
     const o = ov.get(c.id) as
-      | Partial<Category> & { hidden?: boolean }
+      | (Partial<Category> & { hidden?: boolean })
       | undefined;
     return {
       ...c,
@@ -122,6 +175,7 @@ export async function listCategories(): Promise<Category[]> {
       icon: o?.icon ?? c.icon,
       color: o?.color ?? c.color,
       hidden: o?.hidden === true,
+      ...fundFields(o),
     };
   });
   return [
@@ -153,6 +207,7 @@ export async function createCategory(body: Record<string, unknown>) {
     icon: typeof body.icon === 'string' ? body.icon : 'tag',
     color: typeof body.color === 'string' ? body.color : '#5CC8B2',
     hidden: false,
+    ...(body.fund === true ? { fund: true, ...checkFundFields(body) } : {}),
     createdAt: new Date().toISOString(),
   };
   await putItem(rec);
@@ -180,6 +235,14 @@ export async function updateCategory(id: string, body: Record<string, unknown>) 
   }
   if (body.group !== undefined && GROUPS.includes(body.group as CategoryGroup)) {
     updates.group = body.group;
+  }
+  if (body.fund !== undefined) updates.fund = body.fund === true;
+  Object.assign(updates, checkFundFields(body));
+  // Turning a fund off clears its fund fields.
+  if (updates.fund === false) {
+    updates.fundTarget = null;
+    updates.fundMonthly = null;
+    updates.fundStart = null;
   }
 
   if (custom) {

@@ -8,6 +8,7 @@ import {
 import { plaid } from './plaid.js';
 import { ddb, ssm, TABLE_NAME } from './aws.js';
 import { nwTotals } from './networth.js';
+import { goalSavedMap } from './goals.js';
 import { applyCryptoPrices } from './crypto.js';
 import {
   getItem,
@@ -313,6 +314,7 @@ export async function writeSnapshot() {
   // Value crypto holdings at today's price before snapshotting.
   await applyCryptoPrices(accounts).catch(() => {});
   const totals = nwTotals(accounts);
+  const goals = await goalSavedMap(accounts).catch(() => ({}));
   await putItem({
     PK: `SNAP#${year}`,
     SK: date,
@@ -322,6 +324,7 @@ export async function writeSnapshot() {
     netWorth: totals.netWorth,
     home: totals.home,
     homeDebt: totals.homeDebt,
+    ...(Object.keys(goals).length > 0 ? { goals } : {}),
     writtenAt: now(),
   });
 }

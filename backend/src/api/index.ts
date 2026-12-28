@@ -73,6 +73,13 @@ import {
   updateManualItem,
 } from './lib/networth.js';
 import { searchCoins } from './lib/crypto.js';
+import {
+  createGoal,
+  deleteGoal,
+  GoalError,
+  listGoals,
+  updateGoal,
+} from './lib/goals.js';
 
 type Auth = { sub: string; email?: string };
 type Params = Record<string, string>;
@@ -820,6 +827,56 @@ const authedRoutes: Route[] = [
       } catch (e) {
         if (e instanceof WatchError) {
           return errors(e.message === 'Watch list not found' ? 404 : 400, [
+            e.message,
+          ]);
+        }
+        throw e;
+      }
+    },
+  },
+
+  {
+    method: 'GET',
+    pattern: compile('/goals'),
+    handler: async () => ok(await listGoals()),
+  },
+  {
+    method: 'POST',
+    pattern: compile('/goals'),
+    handler: async (_e, _a, body) => {
+      try {
+        return ok(await createGoal(body));
+      } catch (e) {
+        if (e instanceof GoalError) return errors(400, [e.message]);
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'PATCH',
+    pattern: compile('/goals/{id}'),
+    handler: async (_e, _a, body, params) => {
+      try {
+        return ok(await updateGoal(params.id, body));
+      } catch (e) {
+        if (e instanceof GoalError) {
+          return errors(e.message === 'Goal not found' ? 404 : 400, [
+            e.message,
+          ]);
+        }
+        throw e;
+      }
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: compile('/goals/{id}'),
+    handler: async (_e, _a, _b, params) => {
+      try {
+        return ok(await deleteGoal(params.id));
+      } catch (e) {
+        if (e instanceof GoalError) {
+          return errors(e.message === 'Goal not found' ? 404 : 400, [
             e.message,
           ]);
         }

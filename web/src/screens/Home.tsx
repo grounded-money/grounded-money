@@ -3,13 +3,14 @@ import { ChevronDown, ChevronRight, Info, Plus, RefreshCw } from 'lucide-react';
 import { getAccounts, refreshBalances } from '../api/plaid';
 import { getBudgets, type BudgetsResponse } from '../api/budgets';
 import { getNetWorth, type NetWorthResponse } from '../api/networth';
+import { getGoals, type Goal } from '../api/goals';
 import { getCategories, getTransactions } from '../api/transactions';
 import {
   PlaidLinkHost,
   usePlaidLinkFlow,
 } from '../plaid/usePlaidLinkFlow';
 import { CategoryIcon } from '../components/CategoryIcon';
-import { AreaChart } from '../components/charts';
+import { AreaChart, GoalChart } from '../components/charts';
 import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
 import { formatMoney, timeAgo, currentMonthNY, shiftMonth, todayNY } from '../utils/format';
@@ -88,11 +89,13 @@ export function Home({
   onReview,
   onOpenBudgets,
   onOpenNetWorth,
+  onOpenGoals,
 }: {
   onSeeAll?: () => void;
   onReview?: () => void;
   onOpenBudgets?: () => void;
   onOpenNetWorth?: () => void;
+  onOpenGoals?: () => void;
 }) {
   const [data, setData] = useState<AccountsResponse | null>(null);
   const [recent, setRecent] = useState<Transaction[]>([]);
@@ -108,19 +111,21 @@ export function Home({
   const [detail, setDetail] = useState<Transaction | null>(null);
   const [budget, setBudget] = useState<BudgetsResponse | null>(null);
   const [netWorth, setNetWorth] = useState<NetWorthResponse | null>(null);
+  const [goals, setGoals] = useState<Goal[]>([]);
 
   const load = useCallback(async () => {
     try {
       // Recent activity only needs the current + previous month — fetching
       // 'all' would read every transaction partition on each home load.
       const month = currentMonthNY();
-      const [accounts, curTxns, prevTxns, cats, bud, nw] = await Promise.all([
+      const [accounts, curTxns, prevTxns, cats, bud, nw, gl] = await Promise.all([
         getAccounts(),
         getTransactions({ month, limit: 5 }),
         getTransactions({ month: shiftMonth(month, -1), limit: 5 }),
         getCategories(),
         getBudgets(month).catch(() => null),
         getNetWorth('1M', true).catch(() => null),
+        getGoals().catch(() => null),
       ]);
       setData(accounts);
       setRecent(
@@ -132,6 +137,7 @@ export function Home({
       setCategories(cats.categories);
       setBudget(bud);
       setNetWorth(nw);
+      setGoals(gl?.goals ?? []);
       setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : "Can't reach your data.");
@@ -473,6 +479,8 @@ export function Home({
 
       {budget && <BudgetCard budget={budget} onOpen={onOpenBudgets} />}
 
+      <GoalsCard goals={goals} onOpen={onOpenGoals} />
+
       <div className="card" style={{ marginTop: 12 }}>
         <div
           style={{
@@ -716,6 +724,152 @@ function NetWorthCard({
         View net worth
       </div>
     </button>
+  );
+}
+
+function GoalsCard({
+  goals,
+  onOpen,
+}: {
+  goals: Goal[];
+  onOpen?: () => void;
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  // Default to the goal with the nearest target date.
+  const selected = useMemo(() => {
+    if (goals.length === 0) return null;
+    if (selectedId && goals.some((g) => g.id === selectedId)) {
+      return goals.find((g) => g.id === selectedId)!;
+    }
+    return [...goals].sort((a, b) =>
+      a.targetDate.localeCompare(b.targetDate),
+    )[0];
+  }, [goals, selectedId]);
+
+  const totalSaved = goals.reduce((t, g) => t + g.saved, 0);
+  const totalTarget = goals.reduce((t, g) => t + g.target, 0);
+
+  return (
+    <div className="card" style={{ marginTop: 12, padding: 16 }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'baseline',
+        }}
+      >
+        <span style={{ fontWeight: 600, fontSize: 15 }}>Goals</span>
+        {selected && (
+          <span
+            style={{
+              fontSize: 13,
+              color: selected.onTrack ? 'var(--good)' : 'var(--warn)',
+            }}
+          >
+            {selected.onTrack
+              ? 'On track'
+              : `${formatMoney(selected.behindBy, { cents: true })} behind plan`}
+          </span>
+        )}
+      </div>
+
+      {goals.length === 0 ? (
+        <div style={{ marginTop: 10 }}>
+          <p className="muted" style={{ margin: '0 0 10px', fontSize: 14 }}>
+            No goals yet.
+          </p>
+          <button
+            className="btn btn-secondary"
+            style={{ minHeight: 40 }}
+            onClick={onOpen}
+          >
+            Add a goal
+          </button>
+        </div>
+      ) : (
+        <>
+          <div style={{ fontSize: 26, fontWeight: 700, margin: '8px 0 2px' }}>
+            {formatMoney(totalSaved, { cents: true })}{' '}
+            <span className="muted" style={{ fontSize: 14, fontWeight: 400 }}>
+              of {formatMoney(totalTarget, { cents: true })}
+            </span>
+          </div>
+          <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+            saved across {goals.length} goal{goals.length === 1 ? '' : 's'}
+          </div>
+
+          {goals.length > 1 && (
+            <div
+              style={{
+                display: 'flex',
+                gap: 6,
+                overflowX: 'auto',
+                marginBottom: 8,
+              }}
+            >
+              {goals.map((g) => (
+                <button
+                  key={g.id}
+                  onClick={() => setSelectedId(g.id)}
+                  style={{
+                    flexShrink: 0,
+                    padding: '6px 12px',
+                    borderRadius: 999,
+                    border: '1px solid var(--line)',
+                    background:
+                      selected?.id === g.id ? 'var(--accent)' : 'var(--surface)',
+                    color:
+                      selected?.id === g.id ? 'var(--bg)' : 'var(--text)',
+                    fontSize: 13,
+                    minHeight: 36,
+                  }}
+                >
+                  {g.name}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {selected && (
+            <>
+              <GoalChart
+                points={selected.series}
+                target={selected.target}
+                startDate={selected.startDate}
+                targetDate={selected.targetDate}
+                height={110}
+              />
+              <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>
+                <strong style={{ color: 'var(--text)' }}>
+                  {formatMoney(selected.toGo, { cents: true })}
+                </strong>{' '}
+                to go,{ ' '}
+                {formatMoney(selected.neededPerMonth, { cents: true })} a
+                month needed
+              </p>
+            </>
+          )}
+
+          <div
+            className="muted"
+            style={{
+              display: 'flex',
+              justifyContent: 'flex-end',
+              fontSize: 13,
+              marginTop: 8,
+            }}
+          >
+            <button
+              onClick={onOpen}
+              style={{ color: 'var(--accent)', minHeight: 44 }}
+            >
+              View goals
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 

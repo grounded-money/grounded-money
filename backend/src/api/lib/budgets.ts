@@ -1,6 +1,6 @@
 import { deleteItem, getItem, putItem, queryAll } from './db.js';
 import { listCategories, type Category } from './categories.js';
-import { now, todayNY } from './transactions.js';
+import { now, todayNY, txnRowsForMonths } from './transactions.js';
 
 export class BudgetError extends Error {}
 
@@ -101,6 +101,109 @@ function shiftMonth(month: string, delta: number) {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+function monthRange(start: string, end: string) {
+  const out: string[] = [];
+  for (let m = start; m <= end; m = shiftMonth(m, 1)) out.push(m);
+  return out;
+}
+
+// ---------- irregular expense funds ----------
+
+export interface FundCategory extends Category {
+  fund?: boolean;
+  fundTarget?: number | null;
+  fundMonthly?: number | null;
+  fundStart?: string | null;
+}
+
+export function isFundCat(c: Category): c is FundCategory {
+  return (c as FundCategory).fund === true;
+}
+
+export interface FundView {
+  categoryId: string;
+  name: string;
+  icon: string;
+  color: string;
+  /** Contributions accrued minus fund spending, integer cents. */
+  saved: number;
+  /** Total spent from this fund since fundStart. */
+  spent: number;
+  /** Contributions counted through `month`. */
+  contributions: number;
+  monthlyContribution: number; // cents
+  target: number | null; // cents
+  fundStart: string | null; // YYYY-MM
+}
+
+/**
+ * Pure fund math: contributions accrue for every month from fundStart
+ * through `month` (inclusive); spending in the fund's category over the
+ * same months draws the balance down.
+ */
+export function fundView(
+  c: FundCategory,
+  spendByMonth: Map<string, number>,
+  month: string,
+): FundView {
+  const start =
+    c.fundStart && MONTH_RE.test(c.fundStart) ? c.fundStart : month;
+  const months = monthRange(start, month);
+  const monthly = c.fundMonthly ?? 0;
+  const contributions = months.length * monthly;
+  let spent = 0;
+  for (const m of months) spent += spendByMonth.get(m) ?? 0;
+  return {
+    categoryId: c.id,
+    name: c.name,
+    icon: c.icon,
+    color: c.color,
+    saved: contributions - spent,
+    spent,
+    contributions,
+    monthlyContribution: monthly,
+    target: c.fundTarget ?? null,
+    fundStart: c.fundStart ?? null,
+  };
+}
+
+/** Whether the fund's monthly contribution counts toward `month`'s budget. */
+export function fundActiveIn(c: FundCategory, month: string) {
+  return !c.fundStart || c.fundStart <= month;
+}
+
+async function computeFunds(fundCats: FundCategory[], month: string) {
+  const fundIds = new Set(fundCats.map((c) => c.id));
+  const needed = new Set<string>();
+  for (const c of fundCats) {
+    const start =
+      c.fundStart && MONTH_RE.test(c.fundStart) ? c.fundStart : month;
+    if (start > month) continue;
+    for (const m of monthRange(start, month)) needed.add(m);
+  }
+  const spendByFund = new Map<string, Map<string, number>>();
+  if (needed.size > 0) {
+    const rows = await txnRowsForMonths([...needed].sort());
+    for (const t of rows as unknown as TxnLike[]) {
+      if (t.ignore === 'everything') continue;
+      const parts: { categoryId: string; amount: number }[] =
+        Array.isArray(t.splits) && t.splits.length > 0
+          ? t.splits
+          : [{ categoryId: t.categoryId, amount: t.amount }];
+      const mk = t.date.slice(0, 7);
+      for (const p of parts) {
+        if (!fundIds.has(p.categoryId)) continue;
+        const m = spendByFund.get(p.categoryId) ?? new Map<string, number>();
+        m.set(mk, (m.get(mk) ?? 0) + p.amount);
+        spendByFund.set(p.categoryId, m);
+      }
+    }
+  }
+  return fundCats.map((c) =>
+    fundView(c, spendByFund.get(c.id) ?? new Map(), month),
+  );
+}
+
 // ---------- API ----------
 
 export async function getBudgets(month: string) {
@@ -118,6 +221,15 @@ export async function getBudgets(month: string) {
 
   const txns = monthRows as unknown as TxnLike[];
   const { spent, budgetSpent } = spendByCategory(txns, catGroup, 'budget');
+
+  // Fund categories: their spending is paid from fund savings, not the
+  // monthly budget — drop it from budgetSpent (it still shows in `spent`).
+  const fundCats = catList.filter(isFundCat);
+  const fundIds = new Set(fundCats.map((c) => c.id));
+  for (const id of fundIds) budgetSpent.delete(id);
+  const funds = fundCats.length
+    ? await computeFunds(fundCats, month)
+    : ([] as FundView[]);
 
   // Actual income this month: income-group transactions are stored negative
   // (money in), so income = -sum.
@@ -174,7 +286,7 @@ export async function getBudgets(month: string) {
 
   // Spending categories: one row each (sorted by name).
   const spendingCats = catList
-    .filter((c) => c.group === 'spending')
+    .filter((c) => c.group === 'spending' && !fundIds.has(c.id))
     .sort((a, b) => a.name.localeCompare(b.name));
   for (const c of spendingCats) {
     const lim = effective(records, c.id, month);
@@ -194,8 +306,14 @@ export async function getBudgets(month: string) {
     });
   }
 
-  const totalLimit = rows.reduce((t, r) => t + (r.limit ?? 0), 0);
-  const hasLimit = rows.some((r) => r.limit !== null);
+  // Total budget = category limits + this month's fund contributions.
+  const fundContribution = fundCats.reduce(
+    (t, c) => t + (fundActiveIn(c, month) ? (c.fundMonthly ?? 0) : 0),
+    0,
+  );
+  const totalLimit =
+    rows.reduce((t, r) => t + (r.limit ?? 0), 0) + fundContribution;
+  const hasLimit = rows.some((r) => r.limit !== null) || fundContribution > 0;
   const totalSpent = rows.reduce((t, r) => t + r.spent, 0);
   const totalBudget = rows.reduce((t, r) => t + r.budgetSpent, 0);
   const income = effective(records, INCOME_KEY, month);
@@ -258,6 +376,7 @@ export async function getBudgets(month: string) {
       ? Math.max(1, dim - Number(today.slice(8, 10)) + 1)
       : 0,
     categories: rows,
+    funds,
     totals: {
       limit: totalLimit,
       spent: totalSpent,
