@@ -72,6 +72,7 @@ import {
   NetWorthError,
   updateManualItem,
 } from './lib/networth.js';
+import { searchCoins } from './lib/crypto.js';
 
 type Auth = { sub: string; email?: string };
 type Params = Record<string, string>;
@@ -247,6 +248,8 @@ const authedRoutes: Route[] = [
         'apr',
         'limit',
         'loanOriginal',
+        'cryptoSymbol',
+        'cryptoQty',
         'isHome',
         'inNetWorth',
       ];
@@ -300,6 +303,16 @@ const authedRoutes: Route[] = [
     handler: async (event) => {
       const qp = event.queryStringParameters ?? {};
       return ok(await getNetWorth(qp.range, qp.includeHome), event);
+    },
+  },
+
+  {
+    method: 'GET',
+    pattern: compile('/networth/coins'),
+    handler: async (event) => {
+      const qp = event.queryStringParameters ?? {};
+      const q = typeof qp.q === 'string' ? qp.q : '';
+      return ok({ coins: await searchCoins(q) }, event);
     },
   },
 

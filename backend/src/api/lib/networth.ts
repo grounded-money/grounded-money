@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { deleteItem, getItem, putItem, queryAll, updateItem } from './db.js';
+import { applyCryptoPrices, normalizeSymbol, type CryptoPriceInfo } from './crypto.js';
 
 /**
  * Net worth: assets minus credit and loan balances.
@@ -23,7 +24,7 @@ const ACCT_PK = 'ACCT';
 const ITEM_PK = 'ITEM';
 const COUNTER_SK = '#count';
 
-export type AssetGroup = 'cash' | 'investments' | 'other';
+export type AssetGroup = 'cash' | 'investments' | 'crypto' | 'other';
 export type DebtKind = 'credit' | 'loan';
 export type NwRange = '1M' | '3M' | '6M' | '1Y' | 'All';
 
@@ -37,6 +38,7 @@ export const RANGE_DAYS: Record<Exclude<NwRange, 'All'>, number> = {
 export const ASSET_GROUPS: { key: AssetGroup; label: string }[] = [
   { key: 'cash', label: 'Cash' },
   { key: 'investments', label: 'Investments' },
+  { key: 'crypto', label: 'Crypto' },
   { key: 'other', label: 'Other' },
 ];
 
@@ -70,7 +72,9 @@ export function isHomeItem(a: Record<string, unknown>): boolean {
 export function assetGroupOf(a: Record<string, unknown>): AssetGroup {
   if (a.manual === true) {
     const g = a.assetGroup;
-    if (g === 'cash' || g === 'investments' || g === 'other') return g;
+    if (g === 'cash' || g === 'investments' || g === 'crypto' || g === 'other') {
+      return g;
+    }
     return 'other';
   }
   if (a.type === 'depository') return 'cash';
@@ -127,6 +131,10 @@ export interface NwItem {
   inNetWorth: boolean;
   assetGroup: AssetGroup | null;
   debtKind: DebtKind | null;
+  cryptoSymbol: string | null;
+  cryptoQty: number | null;
+  cryptoPrice: number | null;
+  pricedAt: string | null;
   itemId: string | null;
   updatedAt: string | null;
 }
@@ -174,6 +182,10 @@ function toNwItem(
     inNetWorth: a.inNetWorth !== false,
     assetGroup: isDebtAccount(a) ? null : assetGroupOf(a),
     debtKind: isDebtAccount(a) ? debtKindOf(a) : null,
+    cryptoSymbol: str(a.cryptoSymbol)?.toUpperCase() ?? null,
+    cryptoQty: num(a.cryptoQty),
+    cryptoPrice: num(a.cryptoPrice),
+    pricedAt: str(a.pricedAt),
     itemId: str(a.itemId),
     updatedAt: str(a.updatedAt),
   };
@@ -422,6 +434,11 @@ export async function getNetWorth(rangeParam: string | undefined, includeHomePar
     institutionNames(),
     snapshotPoints(today, range),
   ]);
+  // Refresh crypto holdings to live USD prices before computing totals.
+  // Falls back to each record's last stored price on provider failure.
+  const cryptoPrices = await applyCryptoPrices(accounts).catch(
+    () => new Map<string, CryptoPriceInfo>(),
+  );
   const view = netWorthView(accounts, institution, includeHome);
 
   const live = {
@@ -457,7 +474,31 @@ export async function getNetWorth(rangeParam: string | undefined, includeHomePar
     series,
     assetGroups: view.assetGroups,
     debtGroups: view.debtGroups,
+    prices: cryptoPriceResponse(accounts, cryptoPrices),
   };
+}
+
+/** Per-symbol price info for the UI: live when fetched, else last stored. */
+function cryptoPriceResponse(
+  accounts: Record<string, unknown>[],
+  live: Map<string, CryptoPriceInfo>,
+) {
+  const out: Record<
+    string,
+    { price: number | null; pricedAt: string | null; live: boolean; source: string | null }
+  > = {};
+  for (const a of accounts) {
+    const sym = str(a.cryptoSymbol)?.toUpperCase();
+    if (!sym || out[sym]) continue;
+    const l = live.get(sym);
+    out[sym] = {
+      price: l?.price ?? num(a.cryptoPrice),
+      pricedAt: l?.fetchedAt ?? str(a.pricedAt),
+      live: l?.price != null,
+      source: l?.source ?? null,
+    };
+  }
+  return out;
 }
 
 // ---------- manual items ----------
@@ -487,6 +528,8 @@ const MANUAL_EDITABLE = [
   'apr',
   'limit',
   'loanOriginal',
+  'cryptoSymbol',
+  'cryptoQty',
   'isHome',
   'inNetWorth',
 ] as const;
@@ -498,7 +541,29 @@ export async function createManualItem(body: Record<string, unknown>) {
   if (!name || name.length > 80) {
     throw new NetWorthError('name is required (max 80 characters)');
   }
-  const current = parseAmount(body.amount ?? body.current, 'amount');
+  const g = body.assetGroup;
+  const assetGroup =
+    g === 'cash' || g === 'investments' || g === 'crypto' || g === 'other'
+      ? g
+      : 'other';
+  const isCrypto = kind === 'asset' && assetGroup === 'crypto';
+  // Crypto holdings are valued live from quantity × price, not a balance.
+  const current = isCrypto
+    ? null
+    : parseAmount(body.amount ?? body.current, 'amount');
+  let cryptoSymbol: string | null = null;
+  let cryptoQty: number | null = null;
+  if (isCrypto) {
+    cryptoSymbol = normalizeSymbol(body.cryptoSymbol);
+    if (!cryptoSymbol) {
+      throw new NetWorthError('cryptoSymbol is required (e.g. BTC)');
+    }
+    const q = Number(body.cryptoQty);
+    if (!Number.isFinite(q) || q <= 0) {
+      throw new NetWorthError('cryptoQty must be a positive number');
+    }
+    cryptoQty = Math.round(q * 1e8) / 1e8;
+  }
 
   const rec: Record<string, unknown> = {
     PK: ACCT_PK,
@@ -520,6 +585,10 @@ export async function createManualItem(body: Record<string, unknown>) {
     hidden: false,
     manual: true,
     manualKind: kind,
+    cryptoSymbol,
+    cryptoQty,
+    cryptoPrice: null,
+    pricedAt: null,
     inNetWorth: true,
     isHome: false,
     createdAt: new Date().toISOString(),
@@ -527,8 +596,7 @@ export async function createManualItem(body: Record<string, unknown>) {
   };
 
   if (kind === 'asset') {
-    const g = body.assetGroup;
-    rec.assetGroup = g === 'cash' || g === 'investments' ? g : 'other';
+    rec.assetGroup = assetGroup;
   } else {
     rec.debtKind = body.debtKind === 'loan' ? 'loan' : 'credit';
     rec.limit = optAmount(body.limit, 'limit');
@@ -577,7 +645,33 @@ export async function updateManualItem(
   if (kind === 'asset') {
     if (body.assetGroup !== undefined) {
       const g = body.assetGroup;
-      updates.assetGroup = g === 'cash' || g === 'investments' ? g : 'other';
+      updates.assetGroup =
+        g === 'cash' || g === 'investments' || g === 'crypto' || g === 'other'
+          ? g
+          : 'other';
+    }
+    const group = (updates.assetGroup ?? existing.assetGroup) as string;
+    if (group === 'crypto') {
+      if (body.cryptoSymbol !== undefined) {
+        const sym = normalizeSymbol(body.cryptoSymbol);
+        if (!sym) {
+          throw new NetWorthError('cryptoSymbol must be a valid ticker');
+        }
+        updates.cryptoSymbol = sym;
+      }
+      if (body.cryptoQty !== undefined) {
+        const q = Number(body.cryptoQty);
+        if (!Number.isFinite(q) || q <= 0) {
+          throw new NetWorthError('cryptoQty must be a positive number');
+        }
+        updates.cryptoQty = Math.round(q * 1e8) / 1e8;
+      }
+    } else if (updates.assetGroup !== undefined) {
+      // Moved off crypto: drop the holding fields.
+      updates.cryptoSymbol = null;
+      updates.cryptoQty = null;
+      updates.cryptoPrice = null;
+      updates.pricedAt = null;
     }
   } else {
     if (body.debtKind !== undefined) {

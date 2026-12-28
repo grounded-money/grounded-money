@@ -8,6 +8,7 @@ import {
 import { plaid } from './plaid.js';
 import { ddb, ssm, TABLE_NAME } from './aws.js';
 import { nwTotals } from './networth.js';
+import { applyCryptoPrices } from './crypto.js';
 import {
   getItem,
   putItem,
@@ -309,6 +310,8 @@ export async function writeSnapshot() {
       itemId: a.itemId,
     };
   }
+  // Value crypto holdings at today's price before snapshotting.
+  await applyCryptoPrices(accounts).catch(() => {});
   const totals = nwTotals(accounts);
   await putItem({
     PK: `SNAP#${year}`,

@@ -4,8 +4,10 @@ import {
   createManualAccount,
   deleteManualAccount,
   getNetWorth,
+  searchCoins,
   updateManualAccount,
   type AssetGroupKey,
+  type CoinResult,
   type DebtKindKey,
   type ManualItemBody,
   type NwItem,
@@ -183,7 +185,7 @@ export function NetWorth({ onBack }: { onBack?: () => void }) {
                 groups={data.assetGroups}
                 empty="No assets yet. Add one or link a bank."
                 onEdit={(item) => setSheet(item)}
-                renderSub={assetSub}
+                renderSub={(item) => assetSub(item)}
               />
               <button
                 className="btn btn-secondary"
@@ -296,8 +298,31 @@ function SummaryCard({
   );
 }
 
+function fmtQty(qty: number): string {
+  return String(Number(qty.toFixed(8)));
+}
+
+function cryptoSub(item: NwItem): string {
+  const parts: string[] = [];
+  if (item.cryptoSymbol && item.cryptoQty != null) {
+    parts.push(`${fmtQty(item.cryptoQty)} ${item.cryptoSymbol}`);
+    if (item.cryptoPrice != null) {
+      parts.push(
+        `$${item.cryptoPrice.toLocaleString('en-US', { maximumFractionDigits: 2 })} each`,
+      );
+    } else {
+      parts.push('price unavailable');
+    }
+  }
+  return parts.join(' · ');
+}
+
 function assetSub(item: NwItem): string {
   const parts: string[] = [];
+  if (item.assetGroup === 'crypto') {
+    const cs = cryptoSub(item);
+    if (cs) parts.push(cs);
+  }
   if (item.institution) parts.push(item.institution);
   if (item.mask) parts.push(`···${item.mask}`);
   if (item.manual) {
@@ -457,33 +482,86 @@ function ManualItemSheet({
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  const isCrypto = kind === 'asset' && assetGroup === 'crypto';
+  const [coin, setCoin] = useState<CoinResult | null>(
+    isEdit && item!.assetGroup === 'crypto' && item!.cryptoSymbol
+      ? { symbol: item!.cryptoSymbol, name: item!.name, priceUsd: item!.cryptoPrice }
+      : null,
+  );
+  const [coinQuery, setCoinQuery] = useState('');
+  const [coinResults, setCoinResults] = useState<CoinResult[]>([]);
+  const [coinSearching, setCoinSearching] = useState(false);
+  const [cryptoQty, setCryptoQty] = useState(
+    item?.cryptoQty != null ? String(item.cryptoQty) : '',
+  );
+
+  useEffect(() => {
+    if (!isCrypto || coin) {
+      setCoinResults([]);
+      return;
+    }
+    const q = coinQuery.trim();
+    if (q.length < 2) {
+      setCoinResults([]);
+      return;
+    }
+    const t = setTimeout(() => {
+      setCoinSearching(true);
+      searchCoins(q)
+        .then(setCoinResults)
+        .catch(() => setCoinResults([]))
+        .finally(() => setCoinSearching(false));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [coinQuery, isCrypto, coin]);
+
   const save = async () => {
     const amt = Number(amount);
-    if (!name.trim()) {
+    if (!name.trim() && !(isCrypto && coin)) {
       setError('Enter a name');
       return;
     }
-    if (!Number.isFinite(amt) || amt <= 0) {
+    let cryptoQtyNum: number | null = null;
+    if (isCrypto) {
+      if (!coin) {
+        setError('Pick a coin');
+        return;
+      }
+      cryptoQtyNum = Number(cryptoQty);
+      if (!Number.isFinite(cryptoQtyNum) || cryptoQtyNum <= 0) {
+        setError('Enter a quantity greater than 0');
+        return;
+      }
+    } else if (!Number.isFinite(amt) || amt <= 0) {
       setError('Enter an amount greater than 0');
       return;
     }
     setSaving(true);
     setError('');
     try {
-      const body: ManualItemBody = {
-        kind,
-        name: name.trim(),
-        amount: amt,
-        ...(kind === 'asset'
-          ? { assetGroup, isHome }
-          : {
-              debtKind,
-              isHome,
-              apr: apr === '' ? null : Number(apr),
-              limit: limit === '' ? null : Number(limit),
-              loanOriginal: loanOriginal === '' ? null : Number(loanOriginal),
-            }),
-      };
+      const body: ManualItemBody = isCrypto
+        ? {
+            kind,
+            name: name.trim() || coin!.name,
+            assetGroup: 'crypto',
+            isHome: false,
+            cryptoSymbol: coin!.symbol,
+            cryptoQty: cryptoQtyNum!,
+          }
+        : {
+            kind,
+            name: name.trim(),
+            amount: amt,
+            ...(kind === 'asset'
+              ? { assetGroup, isHome }
+              : {
+                  debtKind,
+                  isHome,
+                  apr: apr === '' ? null : Number(apr),
+                  limit: limit === '' ? null : Number(limit),
+                  loanOriginal: loanOriginal === '' ? null : Number(loanOriginal),
+                }),
+          };
       if (isEdit) {
         const { kind: _k, ...rest } = body;
         await updateManualAccount(item!.id, rest);
@@ -538,33 +616,144 @@ function ManualItemSheet({
           maxLength={80}
         />
       </div>
-      <div className="field" style={{ marginBottom: 12 }}>
-        <label htmlFor="nw-amount">{kind === 'asset' ? 'Value' : 'Balance'} ($)</label>
-        <input
-          id="nw-amount"
-          inputMode="decimal"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          placeholder="0.00"
-        />
-      </div>
+      {kind === 'asset' && (
+        <div className="field" style={{ marginBottom: 12 }}>
+          <label htmlFor="nw-group">Group</label>
+          <select
+            id="nw-group"
+            value={assetGroup}
+            onChange={(e) => setAssetGroup(e.target.value as AssetGroupKey)}
+          >
+            <option value="cash">Cash</option>
+            <option value="investments">Investments</option>
+            <option value="crypto">Crypto</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+      )}
 
-      {kind === 'asset' ? (
+      {isCrypto ? (
         <>
           <div className="field" style={{ marginBottom: 12 }}>
-            <label htmlFor="nw-group">Group</label>
-            <select
-              id="nw-group"
-              value={assetGroup}
-              onChange={(e) => setAssetGroup(e.target.value as AssetGroupKey)}
-            >
-              <option value="cash">Cash</option>
-              <option value="investments">Investments</option>
-              <option value="other">Other</option>
-            </select>
+            <label htmlFor="nw-coin">Coin</label>
+            {coin ? (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  minHeight: 44,
+                }}
+              >
+                <span style={{ flex: 1 }}>
+                  {coin.name}{' '}
+                  <span className="muted">({coin.symbol})</span>
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setCoin(null);
+                    setCoinQuery('');
+                    setCoinResults([]);
+                  }}
+                >
+                  Change
+                </button>
+              </div>
+            ) : (
+              <>
+                <input
+                  id="nw-coin"
+                  value={coinQuery}
+                  onChange={(e) => setCoinQuery(e.target.value)}
+                  placeholder="Search coins (e.g. bitcoin)"
+                  autoComplete="off"
+                />
+                {coinResults.length > 0 && (
+                  <div
+                    style={{
+                      border: '1px solid var(--line)',
+                      borderRadius: 8,
+                      marginTop: 4,
+                      maxHeight: 200,
+                      overflowY: 'auto',
+                    }}
+                  >
+                    {coinResults.map((c) => (
+                      <button
+                        key={c.symbol}
+                        type="button"
+                        style={{
+                          display: 'block',
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '10px 12px',
+                          background: 'none',
+                          border: 'none',
+                          borderBottom: '1px solid var(--line)',
+                          cursor: 'pointer',
+                        }}
+                        onClick={() => {
+                          setCoin(c);
+                          setCoinQuery('');
+                          setCoinResults([]);
+                          if (!name.trim()) setName(c.name);
+                        }}
+                      >
+                        {c.name}{' '}
+                        <span className="muted">
+                          · {c.symbol}
+                          {c.priceUsd != null &&
+                            ` · $${c.priceUsd.toLocaleString('en-US', { maximumFractionDigits: 2 })}`}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {coinSearching && (
+                  <p className="muted" style={{ fontSize: 13, margin: '4px 0 0' }}>
+                    Searching…
+                  </p>
+                )}
+                {!coinSearching && coinQuery.trim().length >= 2 && coinResults.length === 0 && (
+                  <p className="muted" style={{ fontSize: 13, margin: '4px 0 0' }}>
+                    No coins found
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+          <div className="field" style={{ marginBottom: 12 }}>
+            <label htmlFor="nw-qty">Quantity</label>
+            <input
+              id="nw-qty"
+              inputMode="decimal"
+              value={cryptoQty}
+              onChange={(e) => setCryptoQty(e.target.value)}
+              placeholder="e.g. 0.5"
+            />
+            <p className="muted" style={{ fontSize: 13, margin: '4px 0 0' }}>
+              Value updates live from the current price
+            </p>
           </div>
         </>
       ) : (
+        <div className="field" style={{ marginBottom: 12 }}>
+          <label htmlFor="nw-amount">
+            {kind === 'asset' ? 'Value' : 'Balance'} ($)
+          </label>
+          <input
+            id="nw-amount"
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="0.00"
+          />
+        </div>
+      )}
+
+      {kind === 'debt' && (
         <>
           <div className="field" style={{ marginBottom: 12 }}>
             <label htmlFor="nw-debtkind">Type</label>
@@ -613,20 +802,22 @@ function ManualItemSheet({
         </>
       )}
 
-      <label className="switch-row" style={{ marginBottom: 12 }}>
-        <span>
-          {kind === 'asset' ? 'This is my home' : 'This is my mortgage'}
-          <span className="muted" style={{ fontSize: 13, display: 'block' }}>
-            Excluded when “Include home” is off
+      {!isCrypto && (
+        <label className="switch-row" style={{ marginBottom: 12 }}>
+          <span>
+            {kind === 'asset' ? 'This is my home' : 'This is my mortgage'}
+            <span className="muted" style={{ fontSize: 13, display: 'block' }}>
+              Excluded when “Include home” is off
+            </span>
           </span>
-        </span>
-        <input
-          type="checkbox"
-          checked={isHome}
-          onChange={(e) => setIsHome(e.target.checked)}
-          aria-label={kind === 'asset' ? 'This is my home' : 'This is my mortgage'}
-        />
-      </label>
+          <input
+            type="checkbox"
+            checked={isHome}
+            onChange={(e) => setIsHome(e.target.checked)}
+            aria-label={kind === 'asset' ? 'This is my home' : 'This is my mortgage'}
+          />
+        </label>
+      )}
 
       {error && <p className="error">{error}</p>}
       <button className="btn" onClick={save} disabled={saving} style={{ width: '100%' }}>
