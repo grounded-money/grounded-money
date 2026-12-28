@@ -5,6 +5,17 @@ function jsonResponse(body: unknown, ok = true) {
   return { ok, json: async () => body } as Response;
 }
 
+// CoinPaprika /v1/tickers returns a bare array; wrap for getJson's Record type.
+function paprikaTickers(prices: Record<string, number>) {
+  return Object.entries(prices).map(([symbol, price]) => ({
+    id: `${symbol.toLowerCase()}-test`,
+    name: symbol,
+    symbol,
+    rank: 1,
+    quotes: { USD: { price } },
+  }));
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -37,31 +48,28 @@ describe('fetchUsdPrices', () => {
     expect(prices.get('BTC')?.source).toBe('coinbase');
   });
 
-  it('falls back to CoinCap for unlisted symbols', async () => {
+  it('falls back to CoinPaprika for unlisted symbols', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
         if (url.includes('coinbase.com')) return jsonResponse({}, false);
-        if (url.includes('coincap.io')) {
-          return jsonResponse({
-            data: [
-              { symbol: 'DOGWIF', name: 'dogwifhat', priceUsd: '0.42', marketCapUsd: '400000000' },
-              { symbol: 'BTC', name: 'Bitcoin', priceUsd: '95000', marketCapUsd: '1' },
-            ],
-          });
+        if (url.includes('coinpaprika.com')) {
+          return jsonResponse(
+            paprikaTickers({ DOGWIF: 0.42, BTC: 95000 }),
+          );
         }
         throw new Error(`unexpected ${url}`);
       }),
     );
     const prices = await fetchUsdPrices(['DOGWIF']);
     expect(prices.get('DOGWIF')?.price).toBe(0.42);
-    expect(prices.get('DOGWIF')?.source).toBe('coincap');
+    expect(prices.get('DOGWIF')?.source).toBe('paprika');
   });
 
   it('returns null price when neither provider knows the symbol', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => jsonResponse({ data: [] })),
+      vi.fn(async () => jsonResponse(paprikaTickers({}))),
     );
     const prices = await fetchUsdPrices(['NOTACOIN']);
     expect(prices.get('NOTACOIN')?.price).toBeNull();
@@ -78,22 +86,22 @@ describe('fetchUsdPrices', () => {
 });
 
 describe('searchCoins', () => {
-  it('returns ranked results', async () => {
+  it('returns deduped, rank-ordered results', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
         jsonResponse({
-          data: [
-            { symbol: 'eth', name: 'Ethereum', priceUsd: '3000', marketCapUsd: '360000000000' },
-            { symbol: 'ETC', name: 'Ethereum Classic', priceUsd: '20', marketCapUsd: '3000000000' },
+          currencies: [
+            { id: 'eth-ethereum', name: 'Ethereum', symbol: 'ETH', rank: 2, is_active: true },
+            { id: 'eth2-wrapped', name: 'Wrapped ETH', symbol: 'ETH', rank: 50, is_active: true },
+            { id: 'etc-ethereum-classic', name: 'Ethereum Classic', symbol: 'ETC', rank: 40, is_active: true },
           ],
         }),
       ),
     );
     const coins = await searchCoins('eth');
-    expect(coins[0].symbol).toBe('ETH');
-    expect(coins[0].priceUsd).toBe(3000);
-    expect(coins[1].symbol).toBe('ETC');
+    expect(coins.map((c) => c.symbol)).toEqual(['ETH', 'ETC']);
+    expect(coins[0].name).toBe('Ethereum');
   });
 
   it('returns empty for blank queries', async () => {

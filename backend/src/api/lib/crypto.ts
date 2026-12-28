@@ -4,8 +4,9 @@ import { updateItem } from './db.js';
  * Crypto pricing for manual holdings. Quantities live on ACCT records
  * (`cryptoSymbol` + `cryptoQty`); value = qty × spot USD price, computed at
  * read time. Prices come from Coinbase's public exchange API first and
- * CoinCap's public API as a fallback for coins Coinbase doesn't list
- * (CoinGecko requires an API key now; CoinCap is keyless). Results are
+ * CoinPaprika's public API as a fallback for coins Coinbase doesn't list
+ * (CoinGecko and CoinCap now require keys / are gone; CoinPaprika is
+ * keyless). Results are
  * cached in-memory for 60s and the last good price is persisted on the
  * account (`cryptoPrice`/`pricedAt`) so a provider outage shows a stale
  * value instead of zero.
@@ -13,7 +14,7 @@ import { updateItem } from './db.js';
 
 export interface CryptoPriceInfo {
   price: number | null;
-  source: 'coinbase' | 'coincap' | 'cache' | 'none';
+  source: 'coinbase' | 'paprika' | 'cache' | 'none';
   fetchedAt: string | null;
 }
 
@@ -42,35 +43,36 @@ async function coinbasePrice(symbol: string): Promise<number | null> {
   return Number.isFinite(p) && p > 0 ? p : null;
 }
 
-const COINCAP_TTL_MS = 5 * 60_000;
-let coinCapCache: { at: number; map: Map<string, number> } | null = null;
+const PAPRIKA_TTL_MS = 5 * 60_000;
+let paprikaCache: { at: number; map: Map<string, number> } | null = null;
 
-/** symbol → USD price across all CoinCap assets (highest market cap wins). */
-async function coinCapPrices(
-  symbols: string[],
-): Promise<Map<string, number>> {
+/** symbol → USD price across all CoinPaprika tickers (top-ranked wins). */
+async function paprikaPrices(symbols: string[]): Promise<Map<string, number>> {
   const want = new Set(symbols.map((s) => s.toUpperCase()));
   const out = new Map<string, number>();
   if (want.size === 0) return out;
-  if (!coinCapCache || Date.now() - coinCapCache.at > COINCAP_TTL_MS) {
-    const j = await getJson('https://api.coincap.io/v2/assets?limit=2000');
-    const map = new Map<string, { price: number; mcap: number }>();
-    const data = Array.isArray(j?.data) ? j.data : [];
-    for (const a of data as Record<string, unknown>[]) {
-      const sym = typeof a.symbol === 'string' ? a.symbol.toUpperCase() : '';
-      const price = Number(a.priceUsd);
-      const mcap = Number(a.marketCapUsd) || 0;
-      if (!sym || !Number.isFinite(price) || price <= 0) continue;
-      const prev = map.get(sym);
-      if (!prev || mcap > prev.mcap) map.set(sym, { price, mcap });
+  if (!paprikaCache || Date.now() - paprikaCache.at > PAPRIKA_TTL_MS) {
+    const data = await getJson(
+      'https://api.coinpaprika.com/v1/tickers/?quotes=USD',
+    );
+    // getJson returns the parsed body; the tickers endpoint returns an array.
+    const rows = Array.isArray(data) ? data : [];
+    const map = new Map<string, number>();
+    for (const t of rows as Record<string, unknown>[]) {
+      const sym = typeof t.symbol === 'string' ? t.symbol.toUpperCase() : '';
+      const price = Number(
+        (t.quotes as Record<string, { price?: unknown }> | undefined)?.USD
+          ?.price,
+      );
+      // Rows are rank-ordered; first occurrence of a symbol wins.
+      if (sym && Number.isFinite(price) && price > 0 && !map.has(sym)) {
+        map.set(sym, price);
+      }
     }
-    coinCapCache = {
-      at: Date.now(),
-      map: new Map([...map].map(([k, v]) => [k, v.price])),
-    };
+    paprikaCache = { at: Date.now(), map };
   }
   for (const sym of want) {
-    const p = coinCapCache.map.get(sym);
+    const p = paprikaCache.map.get(sym);
     if (p != null) out.set(sym, p);
   }
   return out;
@@ -82,25 +84,33 @@ export interface CoinResult {
   priceUsd: number | null;
 }
 
-/** Coin search for the picker, backed by CoinCap. */
+/** Coin search for the picker, backed by CoinPaprika. */
 export async function searchCoins(query: string): Promise<CoinResult[]> {
   const q = query.trim();
   if (q.length < 1) return [];
   const j = await getJson(
-    `https://api.coincap.io/v2/assets?search=${encodeURIComponent(q)}&limit=50`,
+    `https://api.coinpaprika.com/v1/search/?q=${encodeURIComponent(q)}`,
   );
-  const data = Array.isArray(j?.data) ? (j.data as Record<string, unknown>[]) : [];
-  return data
-    .map((a) => ({
-      symbol: typeof a.symbol === 'string' ? a.symbol.toUpperCase() : '',
-      name: typeof a.name === 'string' ? a.name : '',
-      priceUsd: Number.isFinite(Number(a.priceUsd)) ? Number(a.priceUsd) : null,
-      mcap: Number(a.marketCapUsd) || 0,
+  const currencies = Array.isArray(j?.currencies)
+    ? (j.currencies as Record<string, unknown>[])
+    : [];
+  const seen = new Set<string>();
+  return currencies
+    .map((c) => ({
+      symbol: typeof c.symbol === 'string' ? c.symbol.toUpperCase() : '',
+      name: typeof c.name === 'string' ? c.name : '',
+      rank: typeof c.rank === 'number' ? c.rank : 1e9,
+      active: c.is_active !== false,
     }))
-    .filter((a) => a.symbol && a.name)
-    .sort((a, b) => b.mcap - a.mcap)
+    .filter((c) => {
+      // Dedupe by symbol, keep the highest-ranked (first seen) entry.
+      if (!c.symbol || !c.name || !c.active || seen.has(c.symbol)) return false;
+      seen.add(c.symbol);
+      return true;
+    })
+    .sort((a, b) => a.rank - b.rank)
     .slice(0, 20)
-    .map(({ symbol, name, priceUsd }) => ({ symbol, name, priceUsd }));
+    .map(({ symbol, name }) => ({ symbol, name, priceUsd: null }));
 }
 
 export function normalizeSymbol(raw: unknown): string | null {
@@ -115,7 +125,7 @@ export async function fetchUsdPrices(
 ): Promise<Map<string, CryptoPriceInfo>> {
   const result = new Map<string, CryptoPriceInfo>();
   const now = Date.now();
-  const needCap: string[] = [];
+  const needPaprika: string[] = [];
 
   for (const raw of symbols) {
     const sym = normalizeSymbol(raw);
@@ -138,18 +148,18 @@ export async function fetchUsdPrices(
         fetchedAt: new Date(now).toISOString(),
       });
     } else {
-      needCap.push(sym);
+      needPaprika.push(sym);
     }
   }
 
-  if (needCap.length > 0) {
-    const cg = await coinCapPrices(needCap);
-    for (const sym of needCap) {
+  if (needPaprika.length > 0) {
+    const cg = await paprikaPrices(needPaprika);
+    for (const sym of needPaprika) {
       const p = cg.get(sym) ?? null;
       cache.set(sym, { price: p, at: now });
       result.set(sym, {
         price: p,
-        source: p != null ? 'coincap' : 'none',
+        source: p != null ? 'paprika' : 'none',
         fetchedAt: new Date(now).toISOString(),
       });
     }
