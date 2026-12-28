@@ -13,7 +13,14 @@ import { CategoryIcon } from '../components/CategoryIcon';
 import { AreaChart, GoalChart } from '../components/charts';
 import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
-import { formatMoney, timeAgo, currentMonthNY, shiftMonth, todayNY } from '../utils/format';
+import {
+  formatCompactMoney,
+  formatMoney,
+  timeAgo,
+  currentMonthNY,
+  shiftMonth,
+  todayNY,
+} from '../utils/format';
 import type {
   Account,
   AccountsResponse,
@@ -710,6 +717,8 @@ function NetWorthCard({
         values={netWorth.series.map((p) => p.netWorth)}
         height={72}
         ariaLabel="Net worth over the last 30 days"
+        showYAxis
+        yAxisFormat={formatCompactMoney}
       />
       <div
         className="muted"

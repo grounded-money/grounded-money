@@ -13,6 +13,22 @@ export function formatMoney(
   });
 }
 
+export function formatCompactMoney(dollars: number): string {
+  const absolute = Math.abs(dollars);
+  const unit =
+    absolute >= 1_000_000_000
+      ? { divisor: 1_000_000_000, suffix: 'B' }
+      : absolute >= 1_000_000
+        ? { divisor: 1_000_000, suffix: 'M' }
+        : absolute >= 1_000
+          ? { divisor: 1_000, suffix: 'k' }
+          : null;
+  if (!unit) return formatMoney(dollars);
+  const scaled = absolute / unit.divisor;
+  const number = scaled.toFixed(scaled >= 100 ? 0 : 1).replace(/\.0$/, '');
+  return `${dollars < 0 ? '-$' : '$'}${number}${unit.suffix}`;
+}
+
 export function currentMonthNY(): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/New_York',

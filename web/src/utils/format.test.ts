@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMoney, timeAgo } from './format';
+import { formatCompactMoney, formatMoney, timeAgo } from './format';
 
 describe('formatMoney', () => {
   it('formats whole dollars by default', () => {
@@ -14,6 +14,14 @@ describe('formatMoney', () => {
 
   it('handles null', () => {
     expect(formatMoney(null)).toBe('—');
+  });
+});
+
+describe('formatCompactMoney', () => {
+  it('uses compact currency labels for large values', () => {
+    expect(formatCompactMoney(950)).toBe('$950');
+    expect(formatCompactMoney(1250)).toBe('$1.3k');
+    expect(formatCompactMoney(-2_500_000)).toBe('-$2.5M');
   });
 });
 
