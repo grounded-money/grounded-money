@@ -46,7 +46,10 @@ export interface RecurringResponse {
 
 export interface SettingsResponse {
   budgetWarningThresholds: number[];
+  priceChangeAlerts: boolean;
   weeklySummaryEnabled: boolean;
+  weeklySummaryDay: number; // 0=Sun .. 6=Sat, America/New_York
+  weeklySummaryHour: number; // 0-23, America/New_York
   paydayDay: number | null;
 }
 
@@ -88,6 +91,18 @@ export function getSettings() {
   return api<SettingsResponse>('/settings');
 }
 
-export function updateSettings(body: { paydayDay?: number | null }) {
+export function updateSettings(
+  body: Partial<
+    Pick<
+      SettingsResponse,
+      | 'paydayDay'
+      | 'budgetWarningThresholds'
+      | 'priceChangeAlerts'
+      | 'weeklySummaryEnabled'
+      | 'weeklySummaryDay'
+      | 'weeklySummaryHour'
+    >
+  >,
+) {
   return api<SettingsResponse>('/settings', { method: 'PATCH', body });
 }

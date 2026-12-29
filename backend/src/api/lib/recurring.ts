@@ -289,6 +289,7 @@ export async function syncItemRecurring(itemId: string) {
   const today = todayNY();
   const seen = new Set<string>();
   const upserts: Promise<void>[] = [];
+  const priceChanges: { id: string; name: string; from: number; to: number }[] = [];
 
   const streams: { kind: RecKind; s: PlaidStream }[] = [
     ...(res.outflow_streams ?? []).map((s) => ({
@@ -372,6 +373,20 @@ export async function syncItemRecurring(itemId: string) {
           }
         }
 
+        // Alert on a price increase vs the previously newest charge. The
+        // SENT dedupe in alerts.ts keeps this to one message per amount.
+        const prevCharge = (existing?.lastAmount ??
+          existing?.previousAmount) as number | null | undefined;
+        const increase = priceIncrease(prevCharge ?? null, lastAmount ?? null);
+        if (increase && active) {
+          priceChanges.push({
+            id,
+            name: recName,
+            from: increase.from,
+            to: increase.to,
+          });
+        }
+
         await putItem({
           PK: PLAID_PK,
           SK: id,
@@ -434,7 +449,7 @@ export async function syncItemRecurring(itemId: string) {
   }
 
   await Promise.all(upserts);
-  return { ok: true as const, streams: seen.size };
+  return { ok: true as const, streams: seen.size, priceChanges };
 }
 
 // ---------- reads ----------
@@ -822,9 +837,17 @@ export async function updateRecurring(id: string, body: Record<string, unknown>)
 
 export async function getSettings() {
   const rec = (await getItem(SETTINGS_PK, SETTINGS_SK)) ?? {};
+  const thresholds = rec.budgetWarningThresholds;
   return {
-    budgetWarningThresholds: [90, 100],
-    weeklySummaryEnabled: true,
+    budgetWarningThresholds: Array.isArray(thresholds)
+      ? (thresholds as number[]).filter((t) => t > 0 && t <= 100)
+      : [90, 100],
+    priceChangeAlerts: rec.priceChangeAlerts !== false,
+    weeklySummaryEnabled: rec.weeklySummaryEnabled !== false,
+    weeklySummaryDay:
+      typeof rec.weeklySummaryDay === 'number' ? rec.weeklySummaryDay : 0,
+    weeklySummaryHour:
+      typeof rec.weeklySummaryHour === 'number' ? rec.weeklySummaryHour : 18,
     paydayDay: typeof rec.paydayDay === 'number' ? rec.paydayDay : null,
   };
 }
@@ -842,6 +865,42 @@ export async function putSettings(body: Record<string, unknown>) {
       }
       updates.paydayDay = n;
     }
+  }
+  if (body.budgetWarningThresholds !== undefined) {
+    const v = body.budgetWarningThresholds;
+    if (!Array.isArray(v)) {
+      throw new RecError('budgetWarningThresholds must be an array');
+    }
+    const ts = [
+      ...new Set(
+        v.map((t) => Math.round(Number(t))).filter((t) => t > 0 && t <= 100),
+      ),
+    ]
+      .sort((a, b) => a - b)
+      .slice(0, 4);
+    updates.budgetWarningThresholds = ts;
+  }
+  for (const flag of ['priceChangeAlerts', 'weeklySummaryEnabled'] as const) {
+    if (body[flag] !== undefined) {
+      if (typeof body[flag] !== 'boolean') {
+        throw new RecError(`${flag} must be a boolean`);
+      }
+      updates[flag] = body[flag];
+    }
+  }
+  if (body.weeklySummaryDay !== undefined) {
+    const n = Math.round(Number(body.weeklySummaryDay));
+    if (!Number.isFinite(n) || n < 0 || n > 6) {
+      throw new RecError('weeklySummaryDay must be 0-6');
+    }
+    updates.weeklySummaryDay = n;
+  }
+  if (body.weeklySummaryHour !== undefined) {
+    const n = Math.round(Number(body.weeklySummaryHour));
+    if (!Number.isFinite(n) || n < 0 || n > 23) {
+      throw new RecError('weeklySummaryHour must be 0-23');
+    }
+    updates.weeklySummaryHour = n;
   }
   if (Object.keys(updates).length > 0) {
     await updateItem(SETTINGS_PK, SETTINGS_SK, {

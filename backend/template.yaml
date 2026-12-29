@@ -66,6 +66,9 @@ Resources:
           KeyType: RANGE
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
 
   UserPool:
     Type: AWS::Cognito::UserPool
@@ -198,6 +201,11 @@ Resources:
           Type: Schedule
           Properties:
             Schedule: cron(0 11 * * ? *)
+        HourlyDigestCheck:
+          Type: Schedule
+          Properties:
+            Schedule: cron(0 * * * ? *)
+            Input: '{"digestCheck":true}'
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref DataTable

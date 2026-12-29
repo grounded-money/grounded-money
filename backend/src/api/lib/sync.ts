@@ -6,6 +6,7 @@ import {
 } from './plaiddata.js';
 import { syncItemTransactions, type SyncItemResult } from './transactions.js';
 import { syncItemRecurring } from './recurring.js';
+import { runBudgetAlerts, runPriceAlerts, type PriceChange } from './alerts.js';
 import { updateItem } from './db.js';
 
 export interface SyncAllResult {
@@ -20,6 +21,7 @@ export interface SyncAllResult {
 export async function syncAll(): Promise<SyncAllResult> {
   const items = await listItems();
   const results: SyncItemResult[] = [];
+  const priceChanges: PriceChange[] = [];
 
   for (const item of items) {
     if (item.status !== 'ok') continue;
@@ -32,7 +34,8 @@ export async function syncAll(): Promise<SyncAllResult> {
     // Recurring streams refresh alongside transactions; a failure here must
     // not fail the transaction sync.
     try {
-      await syncItemRecurring(itemId);
+      const rec = await syncItemRecurring(itemId);
+      priceChanges.push(...(rec.priceChanges ?? []));
     } catch (e) {
       console.error(
         `[sync] recurring failed for ${itemId}: ${e instanceof Error ? e.message : e}`,
@@ -58,6 +61,13 @@ export async function syncAll(): Promise<SyncAllResult> {
   }
 
   await writeSnapshot();
+  // Alerts never fail a sync; each dedupes via SENT records.
+  await runPriceAlerts(priceChanges).catch((e) => {
+    console.error(`[sync] price alerts failed: ${e}`);
+  });
+  await runBudgetAlerts().catch((e) => {
+    console.error(`[sync] budget alerts failed: ${e}`);
+  });
   return { results };
 }
 

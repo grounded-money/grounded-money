@@ -80,6 +80,12 @@ import {
   listGoals,
   updateGoal,
 } from './lib/goals.js';
+import {
+  listNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  runDigest,
+} from './lib/alerts.js';
 
 type Auth = { sub: string; email?: string };
 type Params = Record<string, string>;
@@ -201,6 +207,32 @@ const authedRoutes: Route[] = [
       }
     },
   },
+  {
+    method: 'GET',
+    pattern: compile('/notifications'),
+    handler: async () => ok(await listNotifications()),
+  },
+  {
+    method: 'PATCH',
+    pattern: compile('/notifications/{id}'),
+    handler: async (_e, _a, body, params) => {
+      const read = body.read !== false;
+      const res = await markNotificationRead(params.id, read);
+      if (!res) return errors(404, ['Notification not found']);
+      return ok(res);
+    },
+  },
+  {
+    method: 'POST',
+    pattern: compile('/notifications/read-all'),
+    handler: async () => ok(await markAllNotificationsRead()),
+  },
+  {
+    method: 'POST',
+    pattern: compile('/alerts/digest'),
+    handler: async () => ok(await runDigest({ force: true })),
+  },
+
   {
     method: 'GET',
     pattern: compile('/recurring'),

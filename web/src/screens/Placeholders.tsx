@@ -7,6 +7,8 @@ import { Budgets } from './Budgets';
 import { WatchLists } from './WatchLists';
 import { NetWorth } from './NetWorth';
 import { Goals } from './Goals';
+import { Notifications } from './Notifications';
+import { Alerts } from './Alerts';
 
 export type MoreView =
   | 'menu'
@@ -16,16 +18,18 @@ export type MoreView =
   | 'budgets'
   | 'watchlists'
   | 'networth'
-  | 'goals';
-
-const menuItems = ['Alerts'];
+  | 'goals'
+  | 'notifications'
+  | 'alerts';
 
 export function More({
   view,
   onViewChange,
+  onReview,
 }: {
   view: MoreView;
   onViewChange: (v: MoreView) => void;
+  onReview?: () => void;
 }) {
   const { signOut, state } = useAuth();
   const setView = onViewChange;
@@ -55,6 +59,14 @@ export function More({
         onOpenBudgets={() => setView('budgets')}
       />
     );
+  }
+  if (view === 'notifications') {
+    return (
+      <Notifications onBack={() => setView('menu')} onReview={onReview} />
+    );
+  }
+  if (view === 'alerts') {
+    return <Alerts onBack={() => setView('menu')} />;
   }
 
   return (
@@ -99,16 +111,10 @@ export function More({
           <span>Watch lists</span>
           <ChevronRight size={20} aria-hidden />
         </button>
-        {menuItems.map((label) => (
-          <button
-            key={label}
-            className="more-menu-item"
-            disabled
-          >
-            <span>{label}</span>
-            <span className="more-menu-status">Coming soon</span>
-          </button>
-        ))}
+        <button className="more-menu-item" onClick={() => setView('alerts')}>
+          <span>Alerts</span>
+          <ChevronRight size={20} aria-hidden />
+        </button>
       </nav>
       <button
         className="btn btn-secondary more-sign-out"

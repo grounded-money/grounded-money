@@ -76,6 +76,10 @@ function Shell() {
     setMoreView('goals');
     setTab('more');
   };
+  const onOpenNotifications = () => {
+    setMoreView('notifications');
+    setTab('more');
+  };
   return (
     <div className="app">
       <div className="app-main-column">
@@ -91,14 +95,18 @@ function Shell() {
           <button
             className="icon-btn"
             aria-label="Notifications"
-            onClick={() => setTab('more')}
+            onClick={onOpenNotifications}
           >
             <Bell size={22} />
           </button>
         </header>
         <main className={`main${tab === 'activity' ? ' main-activity' : ''}`}>
           {tab === 'more' ? (
-            <More view={moreView} onViewChange={setMoreView} />
+            <More
+              view={moreView}
+              onViewChange={setMoreView}
+              onReview={onReview}
+            />
           ) : (
             <Screen
               onSeeAll={onSeeAll}
