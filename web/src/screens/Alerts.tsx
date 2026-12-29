@@ -131,7 +131,7 @@ export function Alerts({ onBack }: { onBack?: () => void }) {
             empty to turn these off.
           </p>
           <div style={{ display: 'flex', gap: 12 }}>
-            <div className="field" style={{ flex: 1 }}>
+            <div className="field" style={{ flex: 1, minWidth: 0 }}>
               <label htmlFor="alert-first">Warn at %</label>
               <input
                 id="alert-first"
@@ -141,7 +141,7 @@ export function Alerts({ onBack }: { onBack?: () => void }) {
                 placeholder="90"
               />
             </div>
-            <div className="field" style={{ flex: 1 }}>
+            <div className="field" style={{ flex: 1, minWidth: 0 }}>
               <label htmlFor="alert-second">Then at %</label>
               <input
                 id="alert-second"
@@ -196,7 +196,7 @@ export function Alerts({ onBack }: { onBack?: () => void }) {
           </label>
           {weeklyEnabled && (
             <div style={{ display: 'flex', gap: 12 }}>
-              <div className="field" style={{ flex: 1 }}>
+              <div className="field" style={{ flex: 1, minWidth: 0 }}>
                 <label htmlFor="alert-day">Day</label>
                 <select
                   id="alert-day"
@@ -210,7 +210,7 @@ export function Alerts({ onBack }: { onBack?: () => void }) {
                   ))}
                 </select>
               </div>
-              <div className="field" style={{ flex: 1 }}>
+              <div className="field" style={{ flex: 1, minWidth: 0 }}>
                 <label htmlFor="alert-hour">Time</label>
                 <select
                   id="alert-hour"
