@@ -16,6 +16,7 @@ import {
 } from '../api/networth';
 import { AreaChart } from '../components/charts';
 import { Sheet } from '../components/Sheet';
+import { ErrorState, Loading } from '../components/States';
 import { formatCompactMoney, formatMoney } from '../utils/format';
 
 const money = (dollars: number | null | undefined) => formatMoney(dollars);
@@ -118,8 +119,8 @@ export function NetWorth({ onBack }: { onBack?: () => void }) {
         ))}
       </div>
 
-      {error && <p className="error">{error}</p>}
-      {loading && !data && <p className="muted">Loading…</p>}
+      {error && <ErrorState message={error} />}
+      {loading && !data && <Loading />}
 
       {data && (
         <>

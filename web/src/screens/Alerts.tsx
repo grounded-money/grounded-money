@@ -6,6 +6,7 @@ import {
   type SettingsResponse,
 } from '../api/recurring';
 import { triggerDigest } from '../api/notifications';
+import { ErrorState, Loading } from '../components/States';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -119,8 +120,8 @@ export function Alerts({ onBack }: { onBack?: () => void }) {
         <h2 style={{ margin: 0, fontSize: 18, flex: 1 }}>Alerts</h2>
       </div>
 
-      {!settings && !error && <p className="muted">Loading…</p>}
-      {error && <p className="error">{error}</p>}
+      {!settings && !error && <Loading />}
+      {error && <ErrorState message={error} />}
       {saved && <p className="muted">Saved.</p>}
 
       {settings && (

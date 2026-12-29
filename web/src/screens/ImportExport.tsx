@@ -11,6 +11,7 @@ import {
   type ImportPreview,
 } from '../api/importexport';
 import { formatMoney, timeAgo } from '../utils/format';
+import { ErrorState } from '../components/States';
 
 export function ImportExport({ onBack }: { onBack: () => void }) {
   const [imports, setImports] = useState<ImportBatch[]>([]);
@@ -45,7 +46,7 @@ export function ImportExport({ onBack }: { onBack: () => void }) {
         <h2 style={{ margin: 0, fontSize: 18, flex: 1 }}>Import &amp; export</h2>
       </div>
 
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorState message={error} />}
 
       <ExportCard setError={setError} />
       <ImportCard

@@ -20,6 +20,7 @@ import {
   type RecurringResponse,
 } from '../api/recurring';
 import { Sheet } from '../components/Sheet';
+import { ErrorState, Loading } from '../components/States';
 import {
   formatMoney,
   shiftDate,
@@ -364,8 +365,8 @@ export function Bills() {
         </button>
       </div>
 
-      {error && <p className="error">{error}</p>}
-      {loading && !data && <p className="muted">Loading…</p>}
+      {error && <ErrorState message={error} />}
+      {loading && !data && <Loading />}
 
       {data && tab === 'upcoming' && (
         <>

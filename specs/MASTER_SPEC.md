@@ -107,9 +107,9 @@ Goals, Home card 3, irregular expense funds.
 
 ### 11. Alerts
 Slack messages, notifications screen, review banner.
-- [ ] Cross 90% then 100% of a test budget: one message each, none on the next sync.
-- [ ] Trigger the weekly summary by hand and compare it with the app.
-- [ ] A price increase on a test bill sends one alert.
+- [x] Cross 90% then 100% of a test budget: one message each, none on the next sync.
+- [x] Trigger the weekly summary by hand and compare it with the app.
+- [x] A price increase on a test bill sends one alert.
 
 ### 12. Finish
 Desktop layout, loading, empty and error states, accessibility pass.

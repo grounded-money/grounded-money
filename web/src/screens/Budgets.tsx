@@ -12,6 +12,7 @@ import { Sheet } from '../components/Sheet';
 import { CategoryIcon } from '../components/CategoryIcon';
 import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
+import { ErrorState, Loading } from '../components/States';
 import type { Category, Transaction } from '../types';
 import {
   formatMoney,
@@ -104,8 +105,8 @@ export function Budgets({ onBack }: { onBack?: () => void }) {
         </button>
       </div>
 
-      {error && <p className="error">{error}</p>}
-      {!data && !error && <p className="muted">Loading…</p>}
+      {error && <ErrorState message={error} />}
+      {!data && !error && <Loading />}
 
       {data && totals && (
         <>
@@ -689,7 +690,7 @@ export function ManageBudget({
   return (
     <Sheet title="Manage budget" onClose={onClose}>
       {!current ? (
-        <p className="muted">Loading…</p>
+        <Loading />
       ) : (
         <>
           <AmountRow

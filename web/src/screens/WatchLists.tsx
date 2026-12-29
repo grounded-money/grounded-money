@@ -15,6 +15,7 @@ import { Sheet } from '../components/Sheet';
 import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
 import { formatMoney, monthLabel } from '../utils/format';
+import { EmptyState, ErrorState, Loading } from '../components/States';
 import type { Category, Transaction } from '../types';
 
 const money = (cents: number) => formatMoney(cents, { cents: true });
@@ -112,19 +113,19 @@ export function WatchLists({ onBack }: { onBack?: () => void }) {
         </button>
       </div>
 
-      {error && <p className="error">{error}</p>}
-      {!items && !error && <p className="muted">Loading…</p>}
+      {error && <ErrorState message={error} />}
+      {!items && !error && <Loading />}
       {items?.length === 0 && (
-        <div className="card">
-          <p className="muted" style={{ margin: 0 }}>
-            No watch lists yet. Tap + to track a merchant or category — no
-            limit, just a heads-up on what you're spending.
-          </p>
-        </div>
+        <EmptyState title="No watch lists yet">
+          Tap + to track a merchant or category — no limit, just a heads-up on
+          what you're spending.
+        </EmptyState>
       )}
 
-      {items?.map((w) => (
-        <div className="card" key={w.id} style={{ marginBottom: 12 }}>
+      {items && items.length > 0 && (
+        <div className="duo">
+          {items.map((w) => (
+        <div className="card" key={w.id}>
           <div
             style={{
               display: 'flex',
@@ -180,7 +181,9 @@ export function WatchLists({ onBack }: { onBack?: () => void }) {
             <span style={{ fontWeight: 600 }}>{money(w.monthlyAvg)}</span>
           </div>
         </div>
-      ))}
+          ))}
+        </div>
+      )}
 
       {monthSheet && (
         <Sheet
@@ -188,7 +191,7 @@ export function WatchLists({ onBack }: { onBack?: () => void }) {
           onClose={() => setMonthSheet(null)}
         >
           {monthSheet.txns === null ? (
-            <p className="muted">Loading…</p>
+            <Loading />
           ) : monthSheet.txns.length === 0 ? (
             <p className="muted">No matching transactions this month.</p>
           ) : (

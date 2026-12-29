@@ -15,6 +15,7 @@ import { Donut, MiniPair, type DonutSegment } from '../components/charts';
 import { Sheet } from '../components/Sheet';
 import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
+import { ErrorState, Loading } from '../components/States';
 import { CategoryDetail } from './CategoryDetail';
 import { formatMoney, monthLabel, currentMonthNY } from '../utils/format';
 import type { Category, Transaction } from '../types';
@@ -201,8 +202,8 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
         </div>
       )}
 
-      {error && <p className="error">{error}</p>}
-      {!data && loading && !error && <p className="muted">Loading…</p>}
+      {error && <ErrorState message={error} />}
+      {!data && loading && !error && <Loading />}
 
       {data && summary && (
         <>

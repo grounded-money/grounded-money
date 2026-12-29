@@ -11,6 +11,7 @@ import {
   usePlaidLinkFlow,
 } from '../plaid/usePlaidLinkFlow';
 import { formatMoney, timeAgo } from '../utils/format';
+import { EmptyState, ErrorState, Loading } from '../components/States';
 import type { Account, BankItem } from '../types';
 
 export function LinkedAccounts({ onBack }: { onBack: () => void }) {
@@ -64,8 +65,8 @@ export function LinkedAccounts({ onBack }: { onBack: () => void }) {
           }}
         />
       )}
-      {link.error && <p className="error">{link.error}</p>}
-      {error && <p className="error">{error}</p>}
+      {link.error && <ErrorState message={link.error} />}
+      {error && <ErrorState message={error} />}
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
         <button className="icon-btn" aria-label="Back" onClick={onBack}>
@@ -74,17 +75,14 @@ export function LinkedAccounts({ onBack }: { onBack: () => void }) {
         <h2 style={{ margin: 0, fontSize: 18 }}>Linked accounts</h2>
       </div>
 
-      {loading && <p className="muted">Loading…</p>}
+      {loading && <Loading />}
 
       {!loading && items.length === 0 && (
-        <div className="card">
-          <p className="muted" style={{ marginTop: 0 }}>
-            No banks linked yet.
-          </p>
+        <EmptyState title="No banks linked yet" action={
           <button className="btn" onClick={() => link.start('create')}>
             Link a bank
           </button>
-        </div>
+        } />
       )}
 
       {items.map((item) => {

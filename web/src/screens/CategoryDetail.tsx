@@ -15,6 +15,7 @@ import { BarChart } from '../components/charts';
 import { CategoryIcon } from '../components/CategoryIcon';
 import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
+import { ErrorState, Loading } from '../components/States';
 import { formatMoney, monthLabel, currentMonthNY } from '../utils/format';
 import type { Category, Transaction } from '../types';
 
@@ -177,8 +178,8 @@ export function CategoryDetail({
         </button>
       </div>
 
-      {error && <p className="error">{error}</p>}
-      {!data && loading && !error && <p className="muted">Loading…</p>}
+      {error && <ErrorState message={error} />}
+      {!data && loading && !error && <Loading />}
 
       {data && (
         <>

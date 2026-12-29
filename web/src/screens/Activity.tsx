@@ -17,6 +17,7 @@ import {
 import { CategoryPicker } from '../components/CategoryPicker';
 import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
+import { EmptyState, ErrorState, Loading } from '../components/States';
 import {
   currentMonthNY,
   monthLabel,
@@ -339,20 +340,22 @@ export function Activity({
             )}
           </div>
         )}
-        {error && <p className="error">{error}</p>}
+        {error && <ErrorState message={error} />}
 
         {loading ? (
-          <div className="card">
-            <p className="muted">Loading transactions…</p>
-          </div>
+          <Loading label="Loading transactions…" />
         ) : groups.length === 0 ? (
-          <div className="card">
-            <p className="muted" style={{ margin: 0 }}>
-              {q || activeFilterCount
-                ? 'No transactions match.'
-                : 'No transactions this month yet. Pull to refresh or add one.'}
-            </p>
-          </div>
+          <EmptyState
+            title={
+              q || activeFilterCount
+                ? 'No transactions match'
+                : 'No transactions yet'
+            }
+          >
+            {q || activeFilterCount
+              ? 'Try a different search or clear the filters.'
+              : 'They appear here after the first sync — or tap + to add one.'}
+          </EmptyState>
         ) : (
           groups.map(([date, txns]) => (
             <div key={date} className="txn-day">

@@ -13,6 +13,7 @@ import { CategoryIcon } from '../components/CategoryIcon';
 import { AreaChart, GoalChart } from '../components/charts';
 import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
+import { ErrorState, Loading } from '../components/States';
 import {
   formatCompactMoney,
   formatMoney,
@@ -223,9 +224,7 @@ export function Home({
   if (loading) {
     return (
       <section aria-label="Home">
-        <div className="card">
-          <p className="muted">Loading accounts…</p>
-        </div>
+        <Loading label="Loading accounts…" />
       </section>
     );
   }
@@ -244,9 +243,7 @@ export function Home({
       )}
 
       {(error || link.error || message) && (
-        <p className="error" style={{ margin: '0 0 12px' }}>
-          {error || link.error || message}
-        </p>
+        <ErrorState message={error || link.error || message} />
       )}
 
       {reviewCount > 0 && (
@@ -275,6 +272,8 @@ export function Home({
         </button>
       )}
 
+      <div className="home-grid">
+        <div className="home-col">
       <div className="card">
         <div
           style={{
@@ -480,15 +479,7 @@ export function Home({
         </div>
       </div>
 
-      {netWorth && (
-        <NetWorthCard netWorth={netWorth} onOpen={onOpenNetWorth} />
-      )}
-
-      {budget && <BudgetCard budget={budget} onOpen={onOpenBudgets} />}
-
-      <GoalsCard goals={goals} onOpen={onOpenGoals} />
-
-      <div className="card" style={{ marginTop: 12 }}>
+      <div className="card home-late">
         <div
           style={{
             display: 'flex',
@@ -521,6 +512,24 @@ export function Home({
             />
           ))
         )}
+      </div>
+        </div>
+
+        <div className="home-col">
+          {netWorth && (
+            <div className="home-side">
+              <NetWorthCard netWorth={netWorth} onOpen={onOpenNetWorth} />
+            </div>
+          )}
+          {budget && (
+            <div className="home-side">
+              <BudgetCard budget={budget} onOpen={onOpenBudgets} />
+            </div>
+          )}
+          <div className="home-side">
+            <GoalsCard goals={goals} onOpen={onOpenGoals} />
+          </div>
+        </div>
       </div>
 
       {detail && (
@@ -578,7 +587,6 @@ function BudgetCard({
         display: 'block',
         width: '100%',
         textAlign: 'left',
-        marginTop: 12,
         padding: 16,
       }}
     >
@@ -686,7 +694,6 @@ function NetWorthCard({
         display: 'block',
         width: '100%',
         textAlign: 'left',
-        marginTop: 12,
         padding: 16,
       }}
     >
@@ -760,7 +767,7 @@ function GoalsCard({
   const totalTarget = goals.reduce((t, g) => t + g.target, 0);
 
   return (
-    <div className="card" style={{ marginTop: 12, padding: 16 }}>
+    <div className="card" style={{ padding: 16 }}>
       <div
         style={{
           display: 'flex',

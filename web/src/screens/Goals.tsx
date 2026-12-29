@@ -15,6 +15,7 @@ import { GoalChart } from '../components/charts';
 import { Sheet } from '../components/Sheet';
 import type { Account } from '../types';
 import { formatMoney, monthLabel, todayNY, currentMonthNY } from '../utils/format';
+import { EmptyState, ErrorState, Loading } from '../components/States';
 
 const money = (cents: number | null | undefined) =>
   formatMoney(cents ?? 0, { cents: true });
@@ -78,15 +79,13 @@ export function Goals({
         </button>
       </div>
 
-      {error && <p className="error">{error}</p>}
-      {!goals && !error && <p className="muted">Loading…</p>}
+      {error && <ErrorState message={error} />}
+      {!goals && !error && <Loading />}
       {goals?.length === 0 && (
-        <div className="card">
-          <p className="muted" style={{ margin: 0 }}>
-            No goals yet. Tap + to add one — pick a target, a date, and track
-            what you've saved toward it.
-          </p>
-        </div>
+        <EmptyState title="No goals yet">
+          Tap + to add one — pick a target, a date, and track what you've saved
+          toward it.
+        </EmptyState>
       )}
 
       {goals && goals.length > 0 && (
@@ -109,9 +108,13 @@ export function Goals({
         </div>
       )}
 
-      {goals?.map((g) => (
-        <GoalCard key={g.id} goal={g} onEdit={() => setEditing(g)} />
-      ))}
+      {goals && goals.length > 0 && (
+        <div className="duo">
+          {goals.map((g) => (
+            <GoalCard key={g.id} goal={g} onEdit={() => setEditing(g)} />
+          ))}
+        </div>
+      )}
 
       <FundsSection funds={funds} onManage={onOpenBudgets} />
 

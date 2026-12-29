@@ -13,6 +13,7 @@ import {
   type AppNotification,
 } from '../api/notifications';
 import { getTransactions } from '../api/transactions';
+import { EmptyState, ErrorState, Loading } from '../components/States';
 import { timeAgo } from '../utils/format';
 
 function NoteIcon({ type }: { type: string }) {
@@ -147,8 +148,8 @@ export function Notifications({
         )}
       </div>
 
-      {error && <p className="error">{error}</p>}
-      {!notes && !error && <p className="muted">Loading…</p>}
+      {error && <ErrorState message={error} />}
+      {!notes && !error && <Loading />}
 
       {reviewCount > 0 && (
         <button
@@ -177,12 +178,10 @@ export function Notifications({
       )}
 
       {notes?.length === 0 && (
-        <div className="card">
-          <p className="muted" style={{ margin: 0 }}>
-            No notifications yet. Budget warnings, price changes and the weekly
-            summary show up here — and in Slack.
-          </p>
-        </div>
+        <EmptyState title="No notifications yet">
+          Budget warnings, price changes and the weekly summary show up here —
+          and in Slack.
+        </EmptyState>
       )}
 
       {unread.length > 0 && (

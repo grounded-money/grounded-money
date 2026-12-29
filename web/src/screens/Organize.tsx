@@ -24,6 +24,7 @@ import { getCategories } from '../api/transactions';
 import { CategoryIcon, CATEGORY_ICONS, ICON_CHOICES } from '../components/CategoryIcon';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { Sheet } from '../components/Sheet';
+import { ErrorState } from '../components/States';
 import type { Category, Rule, RuleActions, TagRecord } from '../types';
 
 type Tab = 'categories' | 'tags' | 'rules';
@@ -110,7 +111,7 @@ function CategoriesTab() {
 
   return (
     <div>
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorState message={error} />}
       <div className="card" style={{ padding: '4px 16px', marginBottom: 12 }}>
         {sorted.map((c) => (
           <CategoryRow
@@ -423,7 +424,7 @@ function TagsTab() {
 
   return (
     <div>
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorState message={error} />}
       <div className="card" style={{ padding: '4px 16px', marginBottom: 12 }}>
         {allNames.length === 0 && (
           <p className="muted" style={{ padding: '12px 0', margin: 0 }}>
@@ -542,7 +543,7 @@ function RulesTab() {
 
   return (
     <div>
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorState message={error} />}
       <div className="card" style={{ padding: '4px 16px', marginBottom: 12 }}>
         {rules.length === 0 && (
           <p className="muted" style={{ padding: '12px 0', margin: 0 }}>
