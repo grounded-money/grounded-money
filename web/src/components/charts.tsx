@@ -201,7 +201,7 @@ export function AreaChart({
   gridlines?: number;
   ariaLabel?: string;
   showYAxis?: boolean;
-  yAxisFormat?: (value: number) => string;
+  yAxisFormat?: (value: number, tickStep: number) => string;
 }) {
   const W = 360;
   const padLeft = showYAxis ? 64 : 2;
@@ -227,6 +227,7 @@ export function AreaChart({
     max += pad;
   }
   const span = max - min;
+  const tickStep = span / (gridlines - 1);
   const x = (i: number) =>
     values.length === 1
       ? padLeft + plotW / 2
@@ -268,7 +269,7 @@ export function AreaChart({
                 fontSize="10"
                 fill="var(--muted)"
               >
-                {yAxisFormat(max - (span * i) / (gridlines - 1))}
+                {yAxisFormat(max - (span * i) / (gridlines - 1), tickStep)}
               </text>
             )}
           </g>

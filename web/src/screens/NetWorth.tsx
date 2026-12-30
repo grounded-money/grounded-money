@@ -17,7 +17,7 @@ import {
 import { AreaChart } from '../components/charts';
 import { Sheet } from '../components/Sheet';
 import { ErrorState, Loading } from '../components/States';
-import { formatCompactMoney, formatMoney } from '../utils/format';
+import { formatCompactMoneyForAxis, formatMoney } from '../utils/format';
 
 const money = (dollars: number | null | undefined) => formatMoney(dollars);
 const delta = (dollars: number | null | undefined) =>
@@ -156,7 +156,7 @@ export function NetWorth({ onBack }: { onBack?: () => void }) {
               values={data.series.map((p) => p[metric])}
               ariaLabel={`${metricLabel} over time`}
               showYAxis
-              yAxisFormat={formatCompactMoney}
+              yAxisFormat={formatCompactMoneyForAxis}
             />
             <div
               className="segmented"

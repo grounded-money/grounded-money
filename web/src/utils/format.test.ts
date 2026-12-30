@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatCompactMoney, formatMoney, timeAgo } from './format';
+import {
+  formatCompactMoney,
+  formatCompactMoneyForAxis,
+  formatMoney,
+  timeAgo,
+} from './format';
 
 describe('formatMoney', () => {
   it('formats whole dollars by default', () => {
@@ -22,6 +27,14 @@ describe('formatCompactMoney', () => {
     expect(formatCompactMoney(950)).toBe('$950');
     expect(formatCompactMoney(1250)).toBe('$1.3k');
     expect(formatCompactMoney(-2_500_000)).toBe('-$2.5M');
+  });
+});
+
+describe('formatCompactMoneyForAxis', () => {
+  it('adds precision for narrow ranges and reduces it as tick spacing grows', () => {
+    expect(formatCompactMoneyForAxis(265_734.31, 1.44)).toBe('$265.734k');
+    expect(formatCompactMoneyForAxis(265_734, 333)).toBe('$265.7k');
+    expect(formatCompactMoneyForAxis(2_650_000, 1_000)).toBe('$2.650M');
   });
 });
 

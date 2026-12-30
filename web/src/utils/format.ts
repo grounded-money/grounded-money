@@ -29,6 +29,40 @@ export function formatCompactMoney(dollars: number): string {
   return `${dollars < 0 ? '-$' : '$'}${number}${unit.suffix}`;
 }
 
+export function formatCompactMoneyForAxis(
+  dollars: number,
+  tickStep: number,
+): string {
+  const absolute = Math.abs(dollars);
+  const unit =
+    absolute >= 1_000_000_000
+      ? { divisor: 1_000_000_000, suffix: 'B' }
+      : absolute >= 1_000_000
+        ? { divisor: 1_000_000, suffix: 'M' }
+        : absolute >= 1_000
+          ? { divisor: 1_000, suffix: 'k' }
+          : null;
+  const divisor = unit?.divisor ?? 1;
+  const scaledStep = Math.abs(tickStep) / divisor;
+  const fractionDigits =
+    scaledStep > 0 ? Math.max(0, Math.ceil(-Math.log10(scaledStep))) : 0;
+  if (!unit) {
+    return dollars.toLocaleString('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    });
+  }
+
+  const value = absolute / divisor;
+  const formatted = value.toLocaleString('en-US', {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  });
+  return `${dollars < 0 ? '-$' : '$'}${formatted}${unit.suffix}`;
+}
+
 export function currentMonthNY(): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/New_York',

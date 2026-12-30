@@ -15,7 +15,7 @@ import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
 import { ErrorState, Loading } from '../components/States';
 import {
-  formatCompactMoney,
+  formatCompactMoneyForAxis,
   formatMoney,
   timeAgo,
   currentMonthNY,
@@ -760,7 +760,7 @@ function NetWorthCard({
         height={72}
         ariaLabel="Net worth over the last 30 days"
         showYAxis
-        yAxisFormat={formatCompactMoney}
+        yAxisFormat={formatCompactMoneyForAxis}
       />
       <div
         className="muted"
