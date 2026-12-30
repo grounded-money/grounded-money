@@ -418,11 +418,33 @@ export interface SyncItemResult {
   error?: string;
 }
 
+/** Run `fn` over `items` with at most `limit` in flight. */
+async function mapLimit<T>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<void>,
+) {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        await fn(items[next++]);
+      }
+    }),
+  );
+}
+
+// Each transaction write is several DynamoDB round-trips; applying pages
+// sequentially made large syncs take minutes. Bounded concurrency keeps us
+// well under table throughput limits.
+const APPLY_CONCURRENCY = 10;
+
 export async function syncItemTransactions(
   itemId: string,
-  options: { waitForLockMs?: number } = {},
+  options: { waitForLockMs?: number; accessToken?: string | null } = {},
 ): Promise<SyncItemResult> {
-  const accessToken = await getAccessToken(itemId);
+  const accessToken =
+    options.accessToken ?? (await getAccessToken(itemId));
   if (!accessToken) {
     return { itemId, ok: false, error: 'Connection not found' };
   }
@@ -470,22 +492,25 @@ export async function syncItemTransactions(
         throw e;
       }
 
-      for (const t of res.added ?? []) {
-        const txn = t as unknown as PlaidTxn;
+      // added -> modified -> removed preserves pending->posted carry-over
+      // ordering while each batch applies with bounded concurrency.
+      const addedTxns = (res.added ?? []) as unknown as PlaidTxn[];
+      const modifiedTxns = (res.modified ?? []) as unknown as PlaidTxn[];
+      const removedIds = (res.removed ?? []).map((t) => t.transaction_id);
+      await mapLimit(addedTxns, APPLY_CONCURRENCY, async (txn) => {
         months.add(monthOf(txn.date));
         await applyPlaidTransaction(txn, rules);
-        added++;
-      }
-      for (const t of res.modified ?? []) {
-        const txn = t as unknown as PlaidTxn;
+      });
+      await mapLimit(modifiedTxns, APPLY_CONCURRENCY, async (txn) => {
         months.add(monthOf(txn.date));
         await applyPlaidTransaction(txn, rules);
-        modified++;
-      }
-      for (const t of res.removed ?? []) {
-        await removePlaidTransaction(t.transaction_id);
-        removed++;
-      }
+      });
+      await mapLimit(removedIds, APPLY_CONCURRENCY, async (id) => {
+        await removePlaidTransaction(id);
+      });
+      added += addedTxns.length;
+      modified += modifiedTxns.length;
+      removed += removedIds.length;
 
       cursor = res.next_cursor ?? cursor;
       if (!res.has_more) break;

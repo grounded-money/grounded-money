@@ -7,6 +7,7 @@ import { verifyPlaidWebhook } from './lib/plaidwebhook.js';
 import { syncItemTransactions } from './lib/transactions.js';
 import { syncItemRecurring } from './lib/recurring.js';
 import { markItemStatus } from './lib/sync.js';
+import { refreshItemBalances } from './lib/plaiddata.js';
 
 const SYNC_CODES = new Set([
   'SYNC_UPDATES_AVAILABLE',
@@ -55,7 +56,12 @@ export async function handler(
   if (type === 'TRANSACTIONS' && code && SYNC_CODES.has(code)) {
     const res = await syncItemTransactions(itemId);
     if (!res.ok) return json(500, { errors: [res.error ?? 'sync failed'] });
-    await syncItemRecurring(itemId).catch(() => {});
+    // New transactions usually mean moved money — refresh balances too so the
+    // UI doesn't show stale numbers until the next scheduled sync.
+    await Promise.all([
+      syncItemRecurring(itemId).catch(() => {}),
+      refreshItemBalances(itemId).catch(() => {}),
+    ]);
     return json(200, { ok: true });
   }
 

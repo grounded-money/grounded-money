@@ -1,4 +1,4 @@
-import { Plaid } from 'plaid';
+import { Plaid, type PlaidClient } from 'plaid';
 import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   DeleteParameterCommand,
@@ -20,7 +20,13 @@ import {
 const ITEM_PK = 'ITEM';
 const COUNTER_SK = '#count';
 const REDIRECT_URI = 'https://grounded-money.github.io/grounded-money/';
-const ON_DEMAND_REFRESH_COOLDOWN_MS = 15 * 60 * 1000;
+
+// /transactions/refresh is asynchronous: Plaid re-fetches from the
+// institution, then item.status.transactions.last_successful_update advances
+// and the new data becomes visible to /transactions/sync. Poll that timestamp
+// so a manual refresh actually returns fresh transactions before we sync.
+const TXN_REFRESH_POLL_MS = 3_000;
+const TXN_REFRESH_TIMEOUT_MS = 90_000;
 
 function now() {
   return new Date().toISOString();
@@ -78,41 +84,44 @@ export async function getAccessToken(itemId: string): Promise<string | null> {
   }
 }
 
-export class PlaidRefreshCooldownError extends Error {
-  constructor() {
-    super('Plaid refresh is limited to once every 15 minutes');
-    this.name = 'PlaidRefreshCooldownError';
-  }
+async function lastTxnUpdate(
+  api: PlaidClient,
+  accessToken: string,
+): Promise<string | null> {
+  const res = await api.item.get({ access_token: accessToken });
+  const status = res.item.status as
+    | { transactions?: { last_successful_update?: string | null } | null }
+    | null
+    | undefined;
+  return status?.transactions?.last_successful_update ?? null;
 }
 
-export async function refreshItemTransactions(itemId: string) {
-  const accessToken = await getAccessToken(itemId);
-  if (!accessToken) throw new Error('Connection not found');
+const sleep = (ms: number) =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
-  const nowMs = Date.now();
-  try {
-    await ddb.send(
-      new UpdateCommand({
-        TableName: TABLE_NAME,
-        Key: { PK: ITEM_PK, SK: itemId },
-        UpdateExpression: 'SET lastOnDemandRefreshAt = :now',
-        ConditionExpression:
-          'attribute_not_exists(lastOnDemandRefreshAt) OR lastOnDemandRefreshAt <= :cutoff',
-        ExpressionAttributeValues: {
-          ':now': nowMs,
-          ':cutoff': nowMs - ON_DEMAND_REFRESH_COOLDOWN_MS,
-        },
-      }),
-    );
-  } catch (e) {
-    if (e instanceof Error && e.name === 'ConditionalCheckFailedException') {
-      throw new PlaidRefreshCooldownError();
-    }
-    throw e;
-  }
-
+/**
+ * Force an on-demand Plaid transaction refresh, then wait until Plaid reports
+ * the refresh completed (last_successful_update advances) so the subsequent
+ * /transactions/sync sees the new data. Times out and lets the caller sync
+ * whatever is available — stragglers still arrive via SYNC_UPDATES_AVAILABLE.
+ */
+export async function refreshItemTransactions(
+  itemId: string,
+  accessToken?: string | null,
+) {
+  const token = accessToken ?? (await getAccessToken(itemId));
+  if (!token) throw new Error('Connection not found');
   const api = await plaid();
-  await api.transactions.refresh({ access_token: accessToken });
+
+  const before = await lastTxnUpdate(api, token).catch(() => null);
+  await api.transactions.refresh({ access_token: token });
+
+  const deadline = Date.now() + TXN_REFRESH_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await sleep(TXN_REFRESH_POLL_MS);
+    const after = await lastTxnUpdate(api, token).catch(() => null);
+    if (after && after !== before) return;
+  }
 }
 
 async function deleteAccessToken(itemId: string) {
@@ -250,13 +259,14 @@ export async function exchangePublicToken(
 export async function refreshItemBalances(
   itemId: string,
   realTime = false,
+  accessToken?: string | null,
 ) {
-  const accessToken = await getAccessToken(itemId);
-  if (!accessToken) throw new Error('Connection not found');
+  const token = accessToken ?? (await getAccessToken(itemId));
+  if (!token) throw new Error('Connection not found');
   const api = await plaid();
   const res = realTime
-    ? await api.accounts.getBalance({ access_token: accessToken })
-    : await api.accounts.get({ access_token: accessToken });
+    ? await api.accounts.getBalance({ access_token: token })
+    : await api.accounts.get({ access_token: token });
   for (const a of res.accounts) {
     const mapped = mapAccount(a, itemId);
     // Keep a user-set nickname across syncs.
@@ -275,11 +285,14 @@ export async function refreshItemBalances(
  * (statement balance, minimum payment, next due date) on the ACCT records.
  * Amounts stay in dollars, matching `current`.
  */
-export async function refreshItemLiabilities(itemId: string) {
-  const accessToken = await getAccessToken(itemId);
-  if (!accessToken) return;
+export async function refreshItemLiabilities(
+  itemId: string,
+  accessToken?: string | null,
+) {
+  const token = accessToken ?? (await getAccessToken(itemId));
+  if (!token) return;
   const api = await plaid();
-  const res = await api.liabilities.get({ access_token: accessToken });
+  const res = await api.liabilities.get({ access_token: token });
   const liab = res.liabilities;
   const credit = new Map(
     (liab?.credit ?? []).map((c) => [c.account_id, c] as const),

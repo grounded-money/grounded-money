@@ -312,12 +312,15 @@ async function txnInfoById(
  * Streams missing from the response are marked inactive; user edits and
  * dismissals always win.
  */
-export async function syncItemRecurring(itemId: string) {
-  const accessToken = await getAccessToken(itemId);
-  if (!accessToken) return { ok: false as const, error: 'Connection not found' };
+export async function syncItemRecurring(
+  itemId: string,
+  accessToken?: string | null,
+) {
+  const token = accessToken ?? (await getAccessToken(itemId));
+  if (!token) return { ok: false as const, error: 'Connection not found' };
   const api = await plaid();
   const [res, cats] = await Promise.all([
-    api.transactions.getRecurring({ access_token: accessToken }),
+    api.transactions.getRecurring({ access_token: token }),
     listCategories(),
   ]);
   const excludedCatIds = new Set(

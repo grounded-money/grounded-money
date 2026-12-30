@@ -1,9 +1,9 @@
 import {
+  getAccessToken,
   listItems,
   refreshItemBalances,
   refreshItemLiabilities,
   refreshItemTransactions,
-  PlaidRefreshCooldownError,
   writeSnapshot,
 } from './plaiddata.js';
 import { syncItemTransactions, type SyncItemResult } from './transactions.js';
@@ -15,98 +15,131 @@ export interface SyncAllResult {
   results: SyncItemResult[];
 }
 
+interface ItemSync {
+  result?: SyncItemResult;
+  priceChanges: PriceChange[];
+}
+
+/**
+ * Sync a single connection end to end. Per-item failures are captured in the
+ * result rather than thrown so one bad bank can't sink the whole run.
+ */
+async function syncOneItem(
+  item: Record<string, unknown>,
+  forcePlaidRefresh: boolean,
+): Promise<ItemSync> {
+  const institution =
+    typeof item.institution === 'string' ? item.institution : undefined;
+  const itemId = item.SK as string;
+
+  if (item.status !== 'ok') {
+    return {
+      priceChanges: [],
+      result: forcePlaidRefresh
+        ? {
+            itemId,
+            institution,
+            ok: false,
+            error: `Connection needs attention (${String(item.status)})`,
+          }
+        : undefined,
+    };
+  }
+
+  // One SSM read feeds transactions, recurring, balances and liabilities.
+  const accessToken = await getAccessToken(itemId);
+
+  let refreshError: string | undefined;
+  if (forcePlaidRefresh) {
+    try {
+      await refreshItemTransactions(itemId, accessToken);
+    } catch (e) {
+      refreshError = `Transaction refresh failed: ${
+        e instanceof Error ? e.message : String(e)
+      }`;
+    }
+  }
+
+  const txn = await syncItemTransactions(itemId, {
+    waitForLockMs: forcePlaidRefresh ? 30_000 : 0,
+    accessToken,
+  });
+
+  // Recurring streams refresh alongside transactions; a failure here must
+  // not fail the transaction sync.
+  const priceChanges: PriceChange[] = [];
+  if (txn.ok) {
+    try {
+      const rec = await syncItemRecurring(itemId, accessToken);
+      priceChanges.push(...(rec.priceChanges ?? []));
+    } catch (e) {
+      console.error(
+        `[sync] recurring failed for ${itemId}: ${e instanceof Error ? e.message : e}`,
+      );
+    }
+  }
+
+  let balanceError: string | undefined;
+  try {
+    await refreshItemBalances(itemId, forcePlaidRefresh, accessToken);
+    await refreshItemLiabilities(itemId, accessToken).catch((e) => {
+      // Items without credit accounts are expected to fail.
+      if ((e as { body?: { error_code?: string } })?.body?.error_code === 'NO_LIABILITY_ACCOUNTS') return;
+      console.error(
+        `[sync] liabilities failed for ${itemId}: ${e instanceof Error ? e.message : e}`,
+      );
+    });
+  } catch (e) {
+    balanceError = e instanceof Error ? e.message : 'balance refresh failed';
+  }
+
+  const error = [refreshError, txn.ok ? undefined : txn.error, balanceError]
+    .filter(Boolean)
+    .join('; ');
+  return {
+    priceChanges,
+    result: {
+      ...txn,
+      institution,
+      ok: !error,
+      ...(error ? { error } : {}),
+    },
+  };
+}
+
 /**
  * Full sync for every healthy connection: transactions first, then balances,
- * then today's snapshot. Safe to call from the API, the webhook Lambda, and
- * the daily schedule — per-item locks prevent concurrent syncs.
+ * then today's snapshot. Items sync in parallel — per-item locks prevent
+ * concurrent syncs of the same item. Safe to call from the API, the webhook
+ * Lambda, and the daily schedule.
  */
 export async function syncAll(
   options: { forcePlaidRefresh?: boolean } = {},
 ): Promise<SyncAllResult> {
   const items = await listItems();
-  const results: SyncItemResult[] = [];
-  const priceChanges: PriceChange[] = [];
+  const forcePlaidRefresh = options.forcePlaidRefresh === true;
 
-  for (const item of items) {
-    const institution =
-      typeof item.institution === 'string' ? item.institution : undefined;
-    const itemId = item.SK as string;
-    if (item.status !== 'ok') {
-      if (options.forcePlaidRefresh) {
-        results.push({
-          itemId,
-          institution,
+  const settled = await Promise.all(
+    items.map((item) =>
+      syncOneItem(item, forcePlaidRefresh).catch((e) => ({
+        priceChanges: [] as PriceChange[],
+        result: {
+          itemId: item.SK as string,
+          institution:
+            typeof item.institution === 'string'
+              ? item.institution
+              : undefined,
           ok: false,
-          error: `Connection needs attention (${String(item.status)})`,
-        });
-      }
-      continue;
-    }
+          error: e instanceof Error ? e.message : 'sync failed',
+        } satisfies SyncItemResult,
+      })),
+    ),
+  );
 
-    let refreshError: string | undefined;
-    if (options.forcePlaidRefresh) {
-      try {
-        await refreshItemTransactions(itemId);
-      } catch (e) {
-        if (e instanceof PlaidRefreshCooldownError) {
-          results.push({ itemId, institution, ok: false, error: e.message });
-          continue;
-        }
-        refreshError = `Transaction refresh failed: ${
-          e instanceof Error ? e.message : String(e)
-        }`;
-      }
-    }
-
-    const txn = await syncItemTransactions(
-      itemId,
-      options.forcePlaidRefresh ? { waitForLockMs: 30_000 } : undefined,
-    );
-    if (!txn.ok && !options.forcePlaidRefresh) {
-      results.push({ ...txn, institution });
-      continue;
-    }
-    // Recurring streams refresh alongside transactions; a failure here must
-    // not fail the transaction sync.
-    if (txn.ok) {
-      try {
-        const rec = await syncItemRecurring(itemId);
-        priceChanges.push(...(rec.priceChanges ?? []));
-      } catch (e) {
-        console.error(
-          `[sync] recurring failed for ${itemId}: ${e instanceof Error ? e.message : e}`,
-        );
-      }
-    }
-
-    let balanceError: string | undefined;
-    try {
-      await refreshItemBalances(itemId, options.forcePlaidRefresh === true);
-      await refreshItemLiabilities(itemId).catch((e) => {
-        // Items without credit accounts are expected to fail.
-        if ((e as { body?: { error_code?: string } })?.body?.error_code === 'NO_LIABILITY_ACCOUNTS') return;
-        console.error(
-          `[sync] liabilities failed for ${itemId}: ${e instanceof Error ? e.message : e}`,
-        );
-      });
-    } catch (e) {
-      balanceError = e instanceof Error ? e.message : 'balance refresh failed';
-    }
-
-    const error = [
-      refreshError,
-      txn.ok ? undefined : txn.error,
-      balanceError,
-    ]
-      .filter(Boolean)
-      .join('; ');
-    results.push({
-      ...txn,
-      institution,
-      ok: !error,
-      ...(error ? { error } : {}),
-    });
-  }
+  const results = settled
+    .map((s) => s.result)
+    .filter((r): r is SyncItemResult => r !== undefined);
+  const priceChanges = settled.flatMap((s) => s.priceChanges);
 
   await writeSnapshot();
   // Alerts never fail a sync; each dedupes via SENT records.
