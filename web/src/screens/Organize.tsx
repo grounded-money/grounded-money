@@ -128,10 +128,11 @@ function CategoriesTab() {
     <div>
       {error && <ErrorState message={error} />}
       <div className="card" style={{ padding: '4px 16px', marginBottom: 12 }}>
-        {sorted.map((c) => (
+        {sorted.map((c, index) => (
           <CategoryRow
             key={c.id}
             category={c}
+            isLast={index === sorted.length - 1}
             onEdit={() => {
               setEditing(c);
               setFormOpen(true);
@@ -182,11 +183,13 @@ function CategoriesTab() {
 
 function CategoryRow({
   category,
+  isLast,
   onEdit,
   onDelete,
   onToggleAlerts,
 }: {
   category: Category;
+  isLast: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onToggleAlerts: () => void;
@@ -198,7 +201,7 @@ function CategoryRow({
         alignItems: 'center',
         gap: 10,
         padding: '8px 0',
-        borderBottom: '1px solid var(--line)',
+        borderBottom: isLast ? 'none' : '1px solid var(--line)',
         minHeight: 52,
         opacity: category.hidden ? 0.5 : 1,
       }}

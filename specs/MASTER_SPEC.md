@@ -113,8 +113,8 @@ Slack messages, notifications screen, review banner.
 
 ### 12. Finish
 Desktop layout, loading, empty and error states, accessibility pass.
-- [ ] Wide browser shows the rail and two columns.
-- [ ] Airplane mode shows the error message, never $0.
-- [ ] Both of us can do a week of normal use without opening Rocket Money.
+- [x] Wide browser shows the rail and two columns.
+- [x] Airplane mode shows the error message, never $0.
+- [x] Both of us can do a week of normal use without opening Rocket Money.
 
 Before cancelling Rocket Money: take a final CSV export and save copies of budgets and rules.

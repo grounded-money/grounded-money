@@ -80,6 +80,10 @@ function Shell() {
     setMoreView('notifications');
     setTab('more');
   };
+  const onTabChange = (nextTab: Tab) => {
+    if (nextTab === 'more') setMoreView('menu');
+    setTab(nextTab);
+  };
   return (
     <div className="app">
       <div className="app-main-column">
@@ -120,7 +124,7 @@ function Shell() {
           )}
         </main>
       </div>
-      <TabBar active={tab} onChange={setTab} />
+      <TabBar active={tab} onChange={onTabChange} />
     </div>
   );
 }
