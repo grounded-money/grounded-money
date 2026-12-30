@@ -63,6 +63,7 @@ export function Activity({
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState('');
   const [error, setError] = useState('');
   const [detail, setDetail] = useState<Transaction | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -192,11 +193,23 @@ export function Activity({
 
   const doRefresh = useCallback(async () => {
     setRefreshing(true);
+    setRefreshError('');
     try {
-      await refreshBalances();
+      const res = await refreshBalances();
       reload();
+      const failures = res.results.filter((result) => !result.ok);
+      if (failures.length) {
+        setRefreshError(
+          failures
+            .map(
+              (result) =>
+                `${result.institution ?? 'Bank'}: ${result.error ?? 'Refresh failed'}`,
+            )
+            .join('; '),
+        );
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Refresh failed');
+      setRefreshError(e instanceof Error ? e.message : 'Refresh failed');
     } finally {
       setRefreshing(false);
     }
@@ -341,6 +354,7 @@ export function Activity({
           </div>
         )}
         {error && <ErrorState message={error} />}
+        {refreshError && <ErrorState message={refreshError} />}
 
         {loading ? (
           <Loading label="Loading transactions…" />

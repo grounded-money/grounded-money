@@ -483,7 +483,7 @@ const authedRoutes: Route[] = [
   {
     method: 'POST',
     pattern: compile('/plaid/refresh'),
-    handler: async () => ok(await syncAll()),
+    handler: async () => ok(await syncAll({ forcePlaidRefresh: true })),
   },
   {
     method: 'POST',

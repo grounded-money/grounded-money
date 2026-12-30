@@ -54,8 +54,12 @@ export function unlinkItem(itemId: string) {
 }
 
 export function refreshBalances() {
-  return api<{ results: { itemId: string; ok: boolean; error?: string }[] }>(
-    '/plaid/refresh',
-    { method: 'POST' },
-  );
+  return api<{
+    results: {
+      itemId: string;
+      institution?: string;
+      ok: boolean;
+      error?: string;
+    }[];
+  }>('/plaid/refresh', { method: 'POST' });
 }

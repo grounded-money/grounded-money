@@ -189,7 +189,12 @@ export function Home({
       const failed = res.results.filter((r) => !r.ok);
       setMessage(
         failed.length
-          ? `${failed.length} bank${failed.length > 1 ? 's' : ''} failed to refresh`
+          ? failed
+              .map(
+                (result) =>
+                  `${result.institution ?? 'Bank'}: ${result.error ?? 'Refresh failed'}`,
+              )
+              .join('; ')
           : '',
       );
       await load();

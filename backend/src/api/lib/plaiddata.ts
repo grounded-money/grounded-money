@@ -20,6 +20,7 @@ import {
 const ITEM_PK = 'ITEM';
 const COUNTER_SK = '#count';
 const REDIRECT_URI = 'https://grounded-money.github.io/grounded-money/';
+const ON_DEMAND_REFRESH_COOLDOWN_MS = 15 * 60 * 1000;
 
 function now() {
   return new Date().toISOString();
@@ -75,6 +76,43 @@ export async function getAccessToken(itemId: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+export class PlaidRefreshCooldownError extends Error {
+  constructor() {
+    super('Plaid refresh is limited to once every 15 minutes');
+    this.name = 'PlaidRefreshCooldownError';
+  }
+}
+
+export async function refreshItemTransactions(itemId: string) {
+  const accessToken = await getAccessToken(itemId);
+  if (!accessToken) throw new Error('Connection not found');
+
+  const nowMs = Date.now();
+  try {
+    await ddb.send(
+      new UpdateCommand({
+        TableName: TABLE_NAME,
+        Key: { PK: ITEM_PK, SK: itemId },
+        UpdateExpression: 'SET lastOnDemandRefreshAt = :now',
+        ConditionExpression:
+          'attribute_not_exists(lastOnDemandRefreshAt) OR lastOnDemandRefreshAt <= :cutoff',
+        ExpressionAttributeValues: {
+          ':now': nowMs,
+          ':cutoff': nowMs - ON_DEMAND_REFRESH_COOLDOWN_MS,
+        },
+      }),
+    );
+  } catch (e) {
+    if (e instanceof Error && e.name === 'ConditionalCheckFailedException') {
+      throw new PlaidRefreshCooldownError();
+    }
+    throw e;
+  }
+
+  const api = await plaid();
+  await api.transactions.refresh({ access_token: accessToken });
 }
 
 async function deleteAccessToken(itemId: string) {
@@ -209,11 +247,16 @@ export async function exchangePublicToken(
   return { itemId };
 }
 
-export async function refreshItemBalances(itemId: string) {
+export async function refreshItemBalances(
+  itemId: string,
+  realTime = false,
+) {
   const accessToken = await getAccessToken(itemId);
   if (!accessToken) throw new Error('Connection not found');
   const api = await plaid();
-  const res = await api.accounts.get({ access_token: accessToken });
+  const res = realTime
+    ? await api.accounts.getBalance({ access_token: accessToken })
+    : await api.accounts.get({ access_token: accessToken });
   for (const a of res.accounts) {
     const mapped = mapAccount(a, itemId);
     // Keep a user-set nickname across syncs.

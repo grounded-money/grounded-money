@@ -35,7 +35,7 @@ Money is integer cents, **positive = money out**. Dates are `YYYY-MM-DD`; months
 |---|---|---|---|
 | Transaction | `TXN#YYYY-MM` | `date#id` | accountId, amount, name, customName, description, categoryId, plaidCategory, note, tags, ignore (`none`/`budget`/`everything`), taxDeductible, reviewed, pending, splits[], recurringId, source, userEdited[] |
 | Transaction pointer | `TID#id` | `-` | month, date |
-| Bank connection | `ITEM` | itemId | institution, logo, cursor, status, lastSync, lockUntil |
+| Bank connection | `ITEM` | itemId | institution, logo, cursor, status, lastSync, lastOnDemandRefreshAt, lockUntil |
 | Connection counter | `ITEM` | `#count` | total ever created |
 | Account | `ACCT` | accountId | itemId, mask, type, nickname, hidden, current, available, limit, apr, loanOriginal, manual, inNetWorth |
 | Category | `CAT` | id | name, icon, color, group (`bills`/`spending`/`income`/`excluded`), fund fields |

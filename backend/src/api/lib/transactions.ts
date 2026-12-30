@@ -410,6 +410,7 @@ async function releaseLock(itemId: string) {
 
 export interface SyncItemResult {
   itemId: string;
+  institution?: string;
   ok: boolean;
   added?: number;
   modified?: number;
@@ -417,12 +418,21 @@ export interface SyncItemResult {
   error?: string;
 }
 
-export async function syncItemTransactions(itemId: string): Promise<SyncItemResult> {
+export async function syncItemTransactions(
+  itemId: string,
+  options: { waitForLockMs?: number } = {},
+): Promise<SyncItemResult> {
   const accessToken = await getAccessToken(itemId);
   if (!accessToken) {
     return { itemId, ok: false, error: 'Connection not found' };
   }
-  if (!(await acquireLock(itemId))) {
+  let locked = await acquireLock(itemId);
+  const waitUntil = Date.now() + (options.waitForLockMs ?? 0);
+  while (!locked && Date.now() < waitUntil) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    locked = await acquireLock(itemId);
+  }
+  if (!locked) {
     return { itemId, ok: false, error: 'Sync already in progress' };
   }
   try {
