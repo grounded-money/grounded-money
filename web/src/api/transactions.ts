@@ -19,6 +19,7 @@ export interface TxnFilters {
   ignored?: string;
   review?: string;
   limit?: number;
+  skipReview?: string;
 }
 
 export function getTransactions(filters: TxnFilters = {}) {

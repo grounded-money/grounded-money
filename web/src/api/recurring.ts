@@ -5,6 +5,7 @@ export type RecFrequency =
   | 'biweekly'
   | 'semimonthly'
   | 'monthly'
+  | 'biannual'
   | 'yearly'
   | 'unknown';
 
@@ -26,6 +27,32 @@ export interface RecurringBill {
   balancePayment?: boolean;
   cardName?: string | null;
   cardBalance?: number | null; // cents
+}
+
+export interface RecurringMatchTransaction {
+  id: string;
+  date: string;
+  amount: number;
+  name: string;
+  customName?: string | null;
+  merchantName?: string | null;
+  description?: string | null;
+  pending?: boolean;
+  source?: string;
+}
+
+export interface RecurringMatchSuggestion {
+  frequency: RecFrequency;
+  avgDays: number;
+  nextDate: string;
+  matchCount: number;
+}
+
+export interface RecurringMatchesResponse {
+  transaction: RecurringMatchTransaction;
+  matches: RecurringMatchTransaction[];
+  matchCount: number;
+  suggestion: RecurringMatchSuggestion | null;
 }
 
 export interface PaydayInfo {
@@ -57,12 +84,19 @@ export function getRecurring() {
   return api<RecurringResponse>('/recurring');
 }
 
+export function getRecurringMatches(transactionId: string) {
+  return api<RecurringMatchesResponse>(
+    `/recurring/matches?transactionId=${encodeURIComponent(transactionId)}`,
+  );
+}
+
 export function createRecurring(body: {
   name: string;
   amount?: number; // dollars
   amountCents?: number;
   frequency?: RecFrequency;
   date?: string;
+  transactionId?: string;
 }) {
   return api<Record<string, unknown>>('/recurring', {
     method: 'POST',

@@ -64,6 +64,7 @@ export interface Transaction {
   taxDeductible?: boolean;
   reviewed?: boolean;
   pending?: boolean;
+  recurringId?: string | null;
   source?: 'plaid' | 'manual' | 'import';
   splits?: SplitPart[];
 }

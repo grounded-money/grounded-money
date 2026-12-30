@@ -63,6 +63,7 @@ import {
   listRecurring,
   putSettings,
   RecError,
+  recurringTransactionMatches,
   updateRecurring,
 } from './lib/recurring.js';
 import {
@@ -237,6 +238,26 @@ const authedRoutes: Route[] = [
     method: 'GET',
     pattern: compile('/recurring'),
     handler: async () => ok(await listRecurring()),
+  },
+  {
+    method: 'GET',
+    pattern: compile('/recurring/matches'),
+    handler: async (event) => {
+      const transactionId = event.queryStringParameters?.transactionId;
+      if (typeof transactionId !== 'string' || !transactionId) {
+        return errors(400, ['transactionId is required']);
+      }
+      try {
+        return ok(await recurringTransactionMatches(transactionId));
+      } catch (e) {
+        if (e instanceof RecError) {
+          return errors(e.message === 'Transaction not found' ? 404 : 400, [
+            e.message,
+          ]);
+        }
+        throw e;
+      }
+    },
   },
   {
     method: 'POST',
@@ -641,9 +662,12 @@ const authedRoutes: Route[] = [
     pattern: compile('/transactions'),
     handler: async (event) => {
       const q = txnQuery(event);
+      const skipReview = event.queryStringParameters?.skipReview === '1';
       const [result, review] = await Promise.all([
         listTransactions(q),
-        reviewCount(q.month === 'all' ? undefined : q.month),
+        skipReview
+          ? Promise.resolve(0)
+          : reviewCount(q.month === 'all' ? undefined : q.month),
       ]);
       return ok({ ...result, reviewCount: review });
     },

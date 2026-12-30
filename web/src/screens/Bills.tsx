@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Ban,
   CalendarClock,
@@ -10,13 +10,16 @@ import {
   Wallet,
 } from 'lucide-react';
 import { getAccounts } from '../api/plaid';
+import { getTransactions } from '../api/transactions';
 import {
   createRecurring,
   getRecurring,
+  getRecurringMatches,
   updateRecurring,
   updateSettings,
   type RecFrequency,
   type RecurringBill,
+  type RecurringMatchesResponse,
   type RecurringResponse,
 } from '../api/recurring';
 import { Sheet } from '../components/Sheet';
@@ -27,7 +30,7 @@ import {
   todayNY,
   txnDayLabel,
 } from '../utils/format';
-import type { Account } from '../types';
+import type { Account, Transaction } from '../types';
 
 const money = (cents: number | null | undefined) =>
   formatMoney(cents ?? 0, { cents: true });
@@ -37,6 +40,7 @@ const FREQ_LABELS: Record<RecFrequency, string> = {
   biweekly: 'Every 2 weeks',
   semimonthly: 'Twice a month',
   monthly: 'Monthly',
+  biannual: 'Every 6 months',
   yearly: 'Yearly',
   unknown: 'Recurring',
 };
@@ -44,7 +48,9 @@ const FREQ_LABELS: Record<RecFrequency, string> = {
 const EDIT_FREQS: RecFrequency[] = [
   'weekly',
   'biweekly',
+  'semimonthly',
   'monthly',
+  'biannual',
   'yearly',
 ];
 
@@ -65,6 +71,15 @@ function addDays(s: string, n: number) {
   return fmtDay(dt);
 }
 
+function addMonths(s: string, n: number, dom: number) {
+  const dt = parseDay(s);
+  const total = dt.getUTCFullYear() * 12 + dt.getUTCMonth() + n;
+  const y = Math.floor(total / 12);
+  const m = (total % 12) + 1;
+  const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${y}-${String(m).padStart(2, '0')}-${String(Math.min(dom, dim)).padStart(2, '0')}`;
+}
+
 function stepBill(b: RecurringBill, date: string): string {
   const dt = parseDay(date);
   const dom = b.anchorDay ?? dt.getUTCDate();
@@ -75,19 +90,12 @@ function stepBill(b: RecurringBill, date: string): string {
       return addDays(date, 14);
     case 'semimonthly':
       return addDays(date, 15);
-    case 'yearly': {
-      const y = dt.getUTCFullYear() + 1;
-      const m = dt.getUTCMonth();
-      const dim = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
-      return `${y}-${String(m + 1).padStart(2, '0')}-${String(Math.min(dom, dim)).padStart(2, '0')}`;
-    }
-    case 'monthly': {
-      const total = dt.getUTCFullYear() * 12 + dt.getUTCMonth() + 1;
-      const ny = Math.floor(total / 12);
-      const nm = (total % 12) + 1;
-      const dim = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
-      return `${ny}-${String(nm).padStart(2, '0')}-${String(Math.min(dom, dim)).padStart(2, '0')}`;
-    }
+    case 'biannual':
+      return addMonths(date, 6, dom);
+    case 'yearly':
+      return addMonths(date, 12, dom);
+    case 'monthly':
+      return addMonths(date, 1, dom);
     default: {
       const days = b.avgDays && b.avgDays > 0 ? Math.round(b.avgDays) : 30;
       return addDays(date, days);
@@ -112,6 +120,44 @@ function occurrencesBetween(
   return out;
 }
 
+function stepFreqDate(
+  date: string,
+  frequency: RecFrequency,
+  anchorDay?: number | null,
+): string {
+  const dt = parseDay(date);
+  const dom = anchorDay ?? dt.getUTCDate();
+  switch (frequency) {
+    case 'weekly':
+      return addDays(date, 7);
+    case 'biweekly':
+      return addDays(date, 14);
+    case 'semimonthly':
+      return addDays(date, 15);
+    case 'biannual':
+      return addMonths(date, 6, dom);
+    case 'yearly':
+      return addMonths(date, 12, dom);
+    case 'monthly':
+    default:
+      return addMonths(date, 1, dom);
+  }
+}
+
+function nextDateOnOrAfter(
+  start: string,
+  frequency: RecFrequency,
+  floor: string,
+  anchorDay?: number | null,
+) {
+  let d = start;
+  let guard = 0;
+  while (d < floor && guard++ < 400) {
+    d = stepFreqDate(d, frequency, anchorDay);
+  }
+  return d;
+}
+
 /** date -> bill ids occurring that day, for a window. */
 function dayChargeMap(
   bills: RecurringBill[],
@@ -134,6 +180,13 @@ function relativeLabel(date: string, today: string) {
   if (date === shiftDate(today, 1)) return 'Tomorrow';
   if (date === shiftDate(today, -1)) return 'Yesterday';
   return txnDayLabel(date);
+}
+
+function txnPickDateLabel(date: string) {
+  const label = txnDayLabel(date);
+  return date.slice(0, 4) === todayNY().slice(0, 4)
+    ? label
+    : `${label}, ${date.slice(0, 4)}`;
 }
 
 function initials(name: string) {
@@ -860,6 +913,10 @@ function BillRow({
 
 // ---------- forms ----------
 
+function isBillTxn(t: Transaction) {
+  return t.amount > 0 && t.ignore !== 'everything' && !t.recurringId;
+}
+
 function BillForm({
   form,
   onClose,
@@ -884,7 +941,115 @@ function BillForm({
   const [date, setDate] = useState(existing?.nextDate ?? todayNY());
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [txnQuery, setTxnQuery] = useState('');
+  const [debouncedTxnQuery, setDebouncedTxnQuery] = useState('');
+  const [txnResults, setTxnResults] = useState<Transaction[]>([]);
+  const [txnLoading, setTxnLoading] = useState(false);
+  const [txnError, setTxnError] = useState('');
+  const [selectedTxn, setSelectedTxn] = useState<Transaction | null>(null);
+  const [matchResult, setMatchResult] =
+    useState<RecurringMatchesResponse | null>(null);
+  const [matchLoading, setMatchLoading] = useState(false);
+  const [matchMessage, setMatchMessage] = useState('');
+  const [dateAuto, setDateAuto] = useState(true);
+  const txnSearchGen = useRef(0);
   const showMeta = form.mode !== 'dateamount';
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedTxnQuery(txnQuery), 300);
+    return () => clearTimeout(t);
+  }, [txnQuery]);
+
+  useEffect(() => {
+    if (form.mode !== 'new') return;
+    const q = debouncedTxnQuery.trim();
+    if (!q) {
+      setTxnResults([]);
+      setTxnLoading(false);
+      setTxnError('');
+      return;
+    }
+    let cancelled = false;
+    const gen = ++txnSearchGen.current;
+    setTxnLoading(true);
+    setTxnError('');
+    getTransactions({ q, limit: 200, skipReview: '1' })
+      .then((res) => {
+        if (!cancelled && gen === txnSearchGen.current) {
+          setTxnResults(res.transactions.filter(isBillTxn).slice(0, 20));
+        }
+      })
+      .catch((e) => {
+        if (!cancelled && gen === txnSearchGen.current) {
+          setTxnError(e instanceof Error ? e.message : 'Search failed');
+        }
+      })
+      .finally(() => {
+        if (!cancelled && gen === txnSearchGen.current) setTxnLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedTxnQuery, form.mode]);
+
+  useEffect(() => {
+    if (form.mode === 'new' && selectedTxn && dateAuto) {
+      const anchor = Number(selectedTxn.date.slice(8, 10));
+      setDate(
+        nextDateOnOrAfter(selectedTxn.date, frequency, todayNY(), anchor),
+      );
+    }
+  }, [form.mode, selectedTxn, frequency, dateAuto]);
+
+  const chooseTxn = (t: Transaction) => {
+    setSelectedTxn(t);
+    setName(t.customName || t.merchantName || t.name);
+    setAmount((Math.abs(t.amount) / 100).toFixed(2));
+    setTxnQuery('');
+    setDebouncedTxnQuery('');
+    setTxnResults([]);
+    setTxnError('');
+    setMatchResult(null);
+    setMatchMessage('');
+    setDateAuto(true);
+    const anchor = Number(t.date.slice(8, 10));
+    setDate(nextDateOnOrAfter(t.date, frequency, todayNY(), anchor));
+  };
+
+  const clearTxn = () => {
+    setSelectedTxn(null);
+    setMatchResult(null);
+    setMatchMessage('');
+  };
+
+  const detectMatches = async () => {
+    if (!selectedTxn) return;
+    setMatchLoading(true);
+    setMatchMessage('');
+    setError('');
+    try {
+      const res = await getRecurringMatches(selectedTxn.id);
+      setMatchResult(res);
+      if (res.suggestion) {
+        setFrequency(res.suggestion.frequency);
+        setDate(res.suggestion.nextDate);
+        setDateAuto(false);
+        setMatchMessage(
+          `Found ${res.matchCount} matching charge${res.matchCount === 1 ? '' : 's'}; using ${FREQ_LABELS[res.suggestion.frequency]}.`,
+        );
+      } else {
+        setMatchMessage(
+          res.matchCount > 1
+            ? `Found ${res.matchCount} matching charges, but not enough history to detect a period.`
+            : 'No previous matching charges found. Pick a period below.',
+        );
+      }
+    } catch (e) {
+      setMatchMessage(e instanceof Error ? e.message : 'Could not search matches');
+    } finally {
+      setMatchLoading(false);
+    }
+  };
 
   const save = async () => {
     const cents = Math.round(parseFloat(amount) * 100);
@@ -907,6 +1072,7 @@ function BillForm({
           amountCents: cents,
           frequency,
           date,
+          transactionId: selectedTxn?.id,
         });
       } else {
         const body: Record<string, unknown> = {};
@@ -934,6 +1100,112 @@ function BillForm({
 
   return (
     <Sheet title={title} onClose={onClose}>
+      {form.mode === 'new' && !selectedTxn && (
+        <div className="field">
+          <label htmlFor="bill-txn-search">Find a transaction</label>
+          <input
+            id="bill-txn-search"
+            type="search"
+            value={txnQuery}
+            onChange={(e) => setTxnQuery(e.target.value)}
+            placeholder="Search merchant, note or amount"
+          />
+          {txnLoading && (
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+              Searching…
+            </p>
+          )}
+          {txnError && <p className="error">{txnError}</p>}
+          {!txnLoading &&
+            debouncedTxnQuery.trim() !== '' &&
+            txnResults.length === 0 && (
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                No matching transactions
+              </p>
+            )}
+          {txnResults.length > 0 && (
+            <div className="card txn-list" style={{ padding: '4px 12px' }}>
+              {txnResults.map((t) => (
+                <TxnPickRow key={t.id} txn={t} onClick={() => chooseTxn(t)} />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {form.mode === 'new' && selectedTxn && (
+        <div className="card" style={{ padding: '10px 14px' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              marginBottom: 10,
+            }}
+          >
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 600 }}>
+                {selectedTxn.customName ||
+                  selectedTxn.merchantName ||
+                  selectedTxn.name}
+              </div>
+              <div className="muted" style={{ fontSize: 13 }}>
+                {txnPickDateLabel(selectedTxn.date)} ·{' '}
+                {money(selectedTxn.amount)}
+                {selectedTxn.pending ? ' · Pending' : ''}
+              </div>
+            </div>
+            <button
+              className="btn btn-secondary"
+              style={{ minHeight: 36, padding: '6px 10px', fontSize: 13 }}
+              onClick={clearTxn}
+            >
+              Clear
+            </button>
+          </div>
+          <button
+            className="btn btn-secondary"
+            onClick={detectMatches}
+            disabled={matchLoading}
+          >
+            {matchLoading ? 'Searching…' : 'Auto-detect period'}
+          </button>
+          {matchMessage && (
+            <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>
+              {matchMessage}
+            </p>
+          )}
+          {matchResult && matchResult.matches.length > 0 && (
+            <div style={{ marginTop: 8 }}>
+              <div
+                className="muted"
+                style={{ fontSize: 12, marginBottom: 2 }}
+              >
+                Previous matching charges
+              </div>
+              {matchResult.matches.slice(0, 5).map((m) => (
+                <div
+                  key={m.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    fontSize: 13,
+                    padding: '3px 0',
+                  }}
+                >
+                  <span className="muted" style={{ minWidth: 0 }}>
+                    {txnPickDateLabel(m.date)} ·{' '}
+                    {m.customName || m.merchantName || m.name}
+                  </span>
+                  <span>{money(m.amount)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {showMeta && (
         <div className="field">
           <label htmlFor="bill-name">Name</label>
@@ -979,7 +1251,10 @@ function BillForm({
           id="bill-date"
           type="date"
           value={date}
-          onChange={(e) => setDate(e.target.value)}
+          onChange={(e) => {
+            setDate(e.target.value);
+            setDateAuto(false);
+          }}
         />
       </div>
       {error && <p className="error">{error}</p>}
@@ -987,6 +1262,33 @@ function BillForm({
         {saving ? 'Saving…' : 'Save'}
       </button>
     </Sheet>
+  );
+}
+
+function TxnPickRow({
+  txn,
+  onClick,
+}: {
+  txn: Transaction;
+  onClick: () => void;
+}) {
+  const title = txn.customName || txn.merchantName || txn.name;
+  return (
+    <button className="txn-row" onClick={onClick} style={{ width: '100%', textAlign: 'left' }}>
+      <span className="txn-row-main">
+        <span className="txn-row-name">
+          {title}
+          {txn.pending && <span className="txn-pending">Pending</span>}
+        </span>
+        <span className="txn-row-sub muted">
+          {txnPickDateLabel(txn.date)}
+          {txn.source === 'manual' ? ' · Manual' : ''}
+        </span>
+      </span>
+      <span className="txn-row-amounts">
+        <span className="txn-amount">{money(txn.amount)}</span>
+      </span>
+    </button>
   );
 }
 

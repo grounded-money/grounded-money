@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   avgDaysFor,
+  inferRecurringFrequency,
   monthlyEquivalent,
   priceIncrease,
   rollForward,
@@ -17,6 +18,9 @@ describe('stepDate', () => {
     expect(stepDate('2026-12-15', 'monthly')).toBe('2027-01-15');
     expect(stepDate('2024-02-29', 'yearly')).toBe('2025-02-28');
     expect(stepDate('2026-01-10', 'semimonthly')).toBe('2026-01-25');
+    expect(stepDate('2026-01-31', 'biannual', null, 31)).toBe('2026-07-31');
+    expect(stepDate('2026-08-31', 'biannual', null, 31)).toBe('2027-02-28');
+    expect(stepDate('2026-02-28', 'biannual', null, 31)).toBe('2026-08-31');
   });
 
   it('uses avgDays for unknown frequency', () => {
@@ -51,8 +55,10 @@ describe('equivalents', () => {
     expect(monthlyEquivalent(10000, 'weekly')).toBe(Math.round((10000 * 52) / 12));
     expect(monthlyEquivalent(10000, 'biweekly')).toBe(Math.round((10000 * 26) / 12));
     expect(monthlyEquivalent(10000, 'semimonthly')).toBe(20000);
+    expect(monthlyEquivalent(10000, 'biannual')).toBe(5000);
     expect(monthlyEquivalent(120000, 'yearly')).toBe(10000);
     expect(yearlyTotal(10000, 'monthly')).toBe(120000);
+    expect(yearlyTotal(10000, 'biannual')).toBe(20000);
     expect(yearlyTotal(10000, 'weekly')).toBe(520000);
     expect(yearlyTotal(120000, 'yearly')).toBe(120000);
   });
@@ -62,6 +68,47 @@ describe('equivalents', () => {
     expect(monthlyEquivalent(1000, 'unknown', 10)).toBe(3044);
     expect(avgDaysFor('weekly')).toBe(7);
     expect(avgDaysFor('unknown', 20)).toBe(20);
+  });
+});
+
+describe('inferRecurringFrequency', () => {
+  it('detects monthly, biannual and semimonthly charge patterns', () => {
+    expect(
+      inferRecurringFrequency([
+        '2026-01-15',
+        '2026-02-15',
+        '2026-03-15',
+        '2026-04-15',
+      ])?.frequency,
+    ).toBe('monthly');
+    expect(
+      inferRecurringFrequency([
+        '2025-08-15',
+        '2026-02-15',
+        '2026-08-15',
+      ])?.frequency,
+    ).toBe('biannual');
+    expect(
+      inferRecurringFrequency([
+        '2026-01-01',
+        '2026-01-15',
+        '2026-02-01',
+        '2026-02-15',
+      ])?.frequency,
+    ).toBe('semimonthly');
+    expect(
+      inferRecurringFrequency([
+        '2026-02-01',
+        '2026-02-15',
+        '2026-03-01',
+        '2026-03-15',
+      ])?.frequency,
+    ).toBe('biweekly');
+  });
+
+  it('returns null without a repeated interval', () => {
+    expect(inferRecurringFrequency(['2026-01-01', '2026-03-01'])).toBeNull();
+    expect(inferRecurringFrequency(['2026-01-01'])).toBeNull();
   });
 });
 

@@ -3,7 +3,7 @@ import { plaid } from './plaid.js';
 import { getAccessToken, listItems } from './plaiddata.js';
 import { categoryIdForPfc, listCategories } from './categories.js';
 import { getItem, putItem, queryAll, updateItem } from './db.js';
-import { todayNY, txnSK } from './transactions.js';
+import { allTxnRows, todayNY, txnSK } from './transactions.js';
 
 /**
  * Recurring bills and paydays.
@@ -21,6 +21,7 @@ export type RecFrequency =
   | 'biweekly'
   | 'semimonthly'
   | 'monthly'
+  | 'biannual'
   | 'yearly'
   | 'unknown';
 
@@ -37,6 +38,7 @@ const FREQ_MAP: Record<string, RecFrequency> = {
   BIWEEKLY: 'biweekly',
   SEMI_MONTHLY: 'semimonthly',
   MONTHLY: 'monthly',
+  SEMI_ANNUALLY: 'biannual',
   ANNUALLY: 'yearly',
 };
 
@@ -45,6 +47,7 @@ export const REC_FREQUENCIES: RecFrequency[] = [
   'biweekly',
   'semimonthly',
   'monthly',
+  'biannual',
   'yearly',
 ];
 
@@ -53,6 +56,7 @@ export const FREQ_LABELS: Record<RecFrequency, string> = {
   biweekly: 'Every 2 weeks',
   semimonthly: 'Twice a month',
   monthly: 'Monthly',
+  biannual: 'Every 6 months',
   yearly: 'Yearly',
   unknown: 'Recurring',
 };
@@ -70,6 +74,15 @@ function addDays(d: string, n: number) {
   const dt = parseDate(d);
   dt.setUTCDate(dt.getUTCDate() + n);
   return fmtDate(dt);
+}
+
+function addMonths(d: string, n: number, dom: number) {
+  const dt = parseDate(d);
+  const total = dt.getUTCFullYear() * 12 + dt.getUTCMonth() + n;
+  const y = Math.floor(total / 12);
+  const m = (total % 12) + 1;
+  const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${y}-${String(m).padStart(2, '0')}-${String(Math.min(dom, dim)).padStart(2, '0')}`;
 }
 
 /**
@@ -92,19 +105,12 @@ export function stepDate(
       return addDays(date, 14);
     case 'semimonthly':
       return addDays(date, 15);
-    case 'yearly': {
-      const y = dt.getUTCFullYear() + 1;
-      const m = dt.getUTCMonth();
-      const dim = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
-      return `${y}-${String(m + 1).padStart(2, '0')}-${String(Math.min(dom, dim)).padStart(2, '0')}`;
-    }
-    case 'monthly': {
-      const total = dt.getUTCFullYear() * 12 + dt.getUTCMonth() + 1;
-      const ny = Math.floor(total / 12);
-      const nm = (total % 12) + 1;
-      const dim = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
-      return `${ny}-${String(nm).padStart(2, '0')}-${String(Math.min(dom, dim)).padStart(2, '0')}`;
-    }
+    case 'biannual':
+      return addMonths(date, 6, dom);
+    case 'yearly':
+      return addMonths(date, 12, dom);
+    case 'monthly':
+      return addMonths(date, 1, dom);
     case 'unknown':
     default: {
       const days = avgDays && avgDays > 0 ? Math.round(avgDays) : 30;
@@ -141,6 +147,8 @@ export function avgDaysFor(freq: RecFrequency, avgDays?: number | null) {
       return 15.25;
     case 'monthly':
       return 30.44;
+    case 'biannual':
+      return 182.62;
     case 'yearly':
       return 365.25;
     default:
@@ -161,6 +169,8 @@ export function monthlyEquivalent(
       return Math.round((amountCents * 26) / 12);
     case 'semimonthly':
       return amountCents * 2;
+    case 'biannual':
+      return Math.round(amountCents / 2);
     case 'yearly':
       return Math.round(amountCents / 12);
     case 'unknown': {
@@ -185,6 +195,8 @@ export function yearlyTotal(
       return amountCents * 26;
     case 'semimonthly':
       return amountCents * 24;
+    case 'biannual':
+      return amountCents * 2;
     case 'yearly':
       return amountCents;
     case 'unknown': {
@@ -251,15 +263,22 @@ function keepStream(stream: PlaidStream, excludedCatIds: Set<string>): boolean {
   return !excludedCatIds.has(categoryIdForPfc(pfc));
 }
 
-async function txnInfoById(
+async function txnRecordById(
   id: string,
-): Promise<{ amount: number; categoryId: string | null } | null> {
+): Promise<Record<string, unknown> | null> {
   const ptr = await getItem(`TID#${id}`, '-');
   if (!ptr?.month || !ptr?.date) return null;
   const rec = await getItem(`TXN#${ptr.month}`, txnSK(ptr.date as string, id));
+  return (rec as Record<string, unknown> | undefined) ?? null;
+}
+
+async function txnInfoById(
+  id: string,
+): Promise<{ amount: number; categoryId: string | null } | null> {
+  const rec = await txnRecordById(id);
   if (!rec || typeof rec.amount !== 'number') return null;
   return {
-    amount: rec.amount as number,
+    amount: rec.amount,
     categoryId: typeof rec.categoryId === 'string' ? rec.categoryId : null,
   };
 }
@@ -724,21 +743,234 @@ export async function listRecurring() {
   };
 }
 
+// ---------- transaction-derived manual bills ----------
+
+function cleanMatchText(value: unknown) {
+  return String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ');
+}
+
+function matchKeys(rec: Record<string, unknown>) {
+  return [rec.customName, rec.merchantName, rec.name, rec.description]
+    .map(cleanMatchText)
+    .filter(Boolean);
+}
+
+function keysOverlap(a: string[], b: string[]) {
+  return a.some((x) =>
+    b.some(
+      (y) =>
+        x === y ||
+        (x.length >= 4 && y.length >= 4 && (x.includes(y) || y.includes(x))),
+    ),
+  );
+}
+
+function similarAmounts(a: number, b: number) {
+  return Math.abs(a - b) <= Math.max(100, Math.round(Math.max(a, b) * 0.1));
+}
+
+function isTxnMatch(
+  selected: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+) {
+  if (candidate.id === selected.id) return true;
+  if (candidate.pending === true || candidate.ignore === 'everything') {
+    return false;
+  }
+  if (typeof candidate.amount !== 'number' || candidate.amount <= 0) {
+    return false;
+  }
+  if (
+    typeof selected.amount !== 'number' ||
+    !similarAmounts(selected.amount, candidate.amount)
+  ) {
+    return false;
+  }
+  const selectedKeys = matchKeys(selected);
+  return selectedKeys.length > 0 && keysOverlap(selectedKeys, matchKeys(candidate));
+}
+
+function daysBetween(a: string, b: string) {
+  return Math.round((parseDate(b).getTime() - parseDate(a).getTime()) / 86400000);
+}
+
+function looksSemimonthly(dates: string[]) {
+  const counts = new Map<string, number>();
+  for (const d of dates) {
+    const month = d.slice(0, 7);
+    counts.set(month, (counts.get(month) ?? 0) + 1);
+  }
+  const vals = [...counts.values()];
+  const twos = vals.filter((v) => v === 2).length;
+  return (
+    twos >= 2 &&
+    vals.every((v) => v <= 2) &&
+    twos / vals.length >= 0.6
+  );
+}
+
+/** Infer a supported bill frequency from matching charge dates. */
+export function inferRecurringFrequency(dates: string[]) {
+  const ds = [
+    ...new Set(
+      dates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)),
+    ),
+  ].sort();
+  if (ds.length < 2) return null;
+  const intervals = ds
+    .slice(1)
+    .map((d, i) => daysBetween(ds[i], d))
+    .filter((d) => d > 0);
+  if (intervals.length === 0) return null;
+
+  if (looksSemimonthly(ds)) {
+    const ok = intervals.filter((d) => d >= 11 && d <= 19).length;
+    const hasLongGap = intervals.some((d) => d >= 16 && d <= 19);
+    if (ok === intervals.length && hasLongGap) {
+      return {
+        frequency: 'semimonthly' as const,
+        avgDays: avgDaysFor('semimonthly', null),
+      };
+    }
+  }
+
+  const targets: { frequency: RecFrequency; avg: number; tol: number }[] = [
+    { frequency: 'weekly', avg: 7, tol: 2 },
+    { frequency: 'biweekly', avg: 14, tol: 3 },
+    { frequency: 'monthly', avg: 30.44, tol: 5 },
+    { frequency: 'biannual', avg: 182.62, tol: 18 },
+    { frequency: 'yearly', avg: 365.25, tol: 22 },
+  ];
+  const needed = Math.ceil(intervals.length * 0.8);
+  let best: { frequency: RecFrequency; avg: number; support: number } | null =
+    null;
+  for (const t of targets) {
+    const support = intervals.filter(
+      (d) => Math.abs(d - t.avg) <= t.tol,
+    ).length;
+    if (
+      support >= needed &&
+      (!best ||
+        support > best.support ||
+        (support === best.support && t.avg < best.avg))
+    ) {
+      best = { frequency: t.frequency, avg: t.avg, support };
+    }
+  }
+  if (!best) return null;
+  return {
+    frequency: best.frequency,
+    avgDays: avgDaysFor(best.frequency, null),
+  };
+}
+
+function stripTxnKeys(rec: Record<string, unknown>) {
+  const { PK: _pk, SK: _sk, ...rest } = rec;
+  return rest;
+}
+
+/** Previous money-out charges that look like the selected transaction. */
+export async function recurringTransactionMatches(transactionId: string) {
+  const selected = await txnRecordById(transactionId);
+  if (!selected) throw new RecError('Transaction not found');
+  const selectedDate = typeof selected.date === 'string' ? selected.date : '';
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(selectedDate) ||
+    typeof selected.amount !== 'number' ||
+    selected.amount <= 0
+  ) {
+    throw new RecError('Select a money-out transaction');
+  }
+
+  const rows = await allTxnRows();
+  const matches = rows
+    .filter(
+      (r) =>
+        isTxnMatch(selected, r) &&
+        typeof r.date === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(r.date),
+    )
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+  const inferred = inferRecurringFrequency(
+    matches.map((r) => String(r.date)).sort(),
+  );
+  let suggestion = null;
+  if (inferred) {
+    const latestDate = matches.length
+      ? String(matches[0].date)
+      : selectedDate;
+    const anchorDay = matches.reduce(
+      (max, r) => Math.max(max, Number(String(r.date).slice(8, 10))),
+      Number(selectedDate.slice(8, 10)),
+    );
+    suggestion = {
+      frequency: inferred.frequency,
+      avgDays: inferred.avgDays,
+      nextDate: rollForward(
+        latestDate,
+        inferred.frequency,
+        inferred.avgDays,
+        todayNY(),
+        anchorDay,
+      ),
+      matchCount: matches.length,
+    };
+  }
+
+  return {
+    transaction: stripTxnKeys(selected),
+    matches: matches.slice(0, 12).map(stripTxnKeys),
+    matchCount: matches.length,
+    suggestion,
+  };
+}
+
 // ---------- manual bills ----------
 
 export async function createRecurring(body: Record<string, unknown>) {
-  const name = String(body.name ?? '').trim();
+  const transactionId =
+    typeof body.transactionId === 'string' && body.transactionId.trim()
+      ? body.transactionId.trim()
+      : null;
+  const sourceTxn = transactionId ? await txnRecordById(transactionId) : null;
+  if (transactionId && !sourceTxn) {
+    throw new RecError('Transaction not found');
+  }
+  if (
+    sourceTxn &&
+    (typeof sourceTxn.amount !== 'number' || sourceTxn.amount <= 0)
+  ) {
+    throw new RecError('Select a money-out transaction');
+  }
+
+  const fallbackName = sourceTxn
+    ? String(
+        sourceTxn.customName ?? sourceTxn.merchantName ?? sourceTxn.name ?? '',
+      ).trim()
+    : '';
+  const name = String(body.name ?? fallbackName).trim();
   if (!name) throw new RecError('name is required');
   const freq = String(body.frequency ?? 'monthly') as RecFrequency;
   if (!REC_FREQUENCIES.includes(freq)) {
-    throw new RecError('frequency must be weekly, biweekly, semimonthly, monthly or yearly');
+    throw new RecError(
+      `frequency must be one of ${REC_FREQUENCIES.join(', ')}`,
+    );
   }
-  const amountCents =
-    typeof body.amountCents === 'number'
-      ? Math.round(body.amountCents)
-      : typeof body.amount === 'number'
-        ? Math.round(body.amount * 100)
-        : NaN;
+  let amountCents: number;
+  if (typeof body.amountCents === 'number') {
+    amountCents = Math.round(body.amountCents);
+  } else if (typeof body.amount === 'number') {
+    amountCents = Math.round(body.amount * 100);
+  } else if (sourceTxn && typeof sourceTxn.amount === 'number') {
+    amountCents = sourceTxn.amount;
+  } else {
+    amountCents = NaN;
+  }
   if (!Number.isFinite(amountCents) || amountCents <= 0) {
     throw new RecError('amount must be a positive number');
   }
@@ -764,6 +996,13 @@ export async function createRecurring(body: Record<string, unknown>) {
     dismissed: false,
     source: 'manual',
     userEdited: [],
+    ...(transactionId
+      ? {
+          sourceTransactionId: transactionId,
+          sourceTransactionDate:
+            typeof sourceTxn?.date === 'string' ? sourceTxn.date : null,
+        }
+      : {}),
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
