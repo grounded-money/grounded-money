@@ -34,10 +34,10 @@ import {
 } from 'lucide-react';
 
 const SplitIcon = createLucideIcon('SplitArrows', [
-  ['path', { d: 'M10 21V12Q10 9 7 9H3', key: 'split-left' }],
-  ['path', { d: 'M6 6 3 9l3 3', key: 'split-left-head' }],
-  ['path', { d: 'M14 21V12Q14 9 17 9H21', key: 'split-right' }],
-  ['path', { d: 'M18 6l3 3-3 3', key: 'split-right-head' }],
+  ['path', { d: 'M10 3v9q0 3-3 3H3', key: 'split-left' }],
+  ['path', { d: 'M6 12l-3 3 3 3', key: 'split-left-head' }],
+  ['path', { d: 'M14 3v9q0 3 3 3h4', key: 'split-right' }],
+  ['path', { d: 'M18 12l3 3-3 3', key: 'split-right-head' }],
 ]);
 
 const ICONS: Record<string, LucideIcon> = {
