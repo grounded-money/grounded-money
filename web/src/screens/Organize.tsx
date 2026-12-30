@@ -109,21 +109,6 @@ function CategoriesTab() {
 
   const sorted = [...categories].sort((a, b) => a.name.localeCompare(b.name));
 
-  const toggleAlerts = async (c: Category) => {
-    const muted = c.alertsMuted === true;
-    setCategories((list) =>
-      list.map((x) => (x.id === c.id ? { ...x, alertsMuted: !muted } : x)),
-    );
-    try {
-      await updateCategory(c.id, { alertsMuted: !muted });
-    } catch {
-      setCategories((list) =>
-        list.map((x) => (x.id === c.id ? { ...x, alertsMuted: muted } : x)),
-      );
-      setError("Couldn't update alerts");
-    }
-  };
-
   return (
     <div>
       {error && <ErrorState message={error} />}
@@ -138,7 +123,6 @@ function CategoriesTab() {
               setFormOpen(true);
             }}
             onDelete={() => setDeleting(c)}
-            onToggleAlerts={() => toggleAlerts(c)}
           />
         ))}
       </div>
@@ -186,13 +170,11 @@ function CategoryRow({
   isLast,
   onEdit,
   onDelete,
-  onToggleAlerts,
 }: {
   category: Category;
   isLast: boolean;
   onEdit: () => void;
   onDelete: () => void;
-  onToggleAlerts: () => void;
 }) {
   return (
     <div
@@ -215,14 +197,6 @@ function CategoryRow({
           {category.alertsMuted ? ' · Alerts off' : ''}
         </span>
       </span>
-      <input
-        type="checkbox"
-        checked={category.alertsMuted !== true}
-        onChange={onToggleAlerts}
-        aria-label={`Budget alerts for ${category.name}`}
-        title="Budget alerts"
-        style={{ width: 20, height: 20, flexShrink: 0 }}
-      />
       <button
         className="icon-btn"
         aria-label={`Edit ${category.name}`}

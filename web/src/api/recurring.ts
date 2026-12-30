@@ -45,7 +45,7 @@ export interface RecurringResponse {
 }
 
 export interface SettingsResponse {
-  budgetWarningThresholds: number[];
+  budgetWarningThreshold: number | null; // percent, null = no early warnings
   priceChangeAlerts: boolean;
   weeklySummaryEnabled: boolean;
   weeklySummaryDay: number; // 0=Sun .. 6=Sat, America/New_York
@@ -96,7 +96,7 @@ export function updateSettings(
     Pick<
       SettingsResponse,
       | 'paydayDay'
-      | 'budgetWarningThresholds'
+      | 'budgetWarningThreshold'
       | 'priceChangeAlerts'
       | 'weeklySummaryEnabled'
       | 'weeklySummaryDay'

@@ -837,11 +837,21 @@ export async function updateRecurring(id: string, body: Record<string, unknown>)
 
 export async function getSettings() {
   const rec = (await getItem(SETTINGS_PK, SETTINGS_SK)) ?? {};
-  const thresholds = rec.budgetWarningThresholds;
+  const legacy = Array.isArray(rec.budgetWarningThresholds)
+    ? (rec.budgetWarningThresholds as number[]).filter(
+        (t) => t > 0 && t <= 1000,
+      )
+    : [];
+  const stored = rec.budgetWarningThreshold;
   return {
-    budgetWarningThresholds: Array.isArray(thresholds)
-      ? (thresholds as number[]).filter((t) => t > 0 && t <= 1000)
-      : [90, 100],
+    // Single "warn at" percent; null disables early warnings. The over-
+    // budget alert (101%) is unconditional and not stored here.
+    budgetWarningThreshold:
+      stored === null
+        ? null
+        : typeof stored === 'number' && stored > 0 && stored <= 1000
+          ? stored
+          : (legacy[0] ?? 90),
     priceChangeAlerts: rec.priceChangeAlerts !== false,
     weeklySummaryEnabled: rec.weeklySummaryEnabled !== false,
     weeklySummaryDay:
@@ -866,7 +876,18 @@ export async function putSettings(body: Record<string, unknown>) {
       updates.paydayDay = n;
     }
   }
-  if (body.budgetWarningThresholds !== undefined) {
+  const warnPct = (v: unknown) => {
+    if (v === null) return null;
+    const n = Math.round(Number(v));
+    if (!Number.isFinite(n) || n < 1 || n > 1000) {
+      throw new RecError('budgetWarningThreshold must be 1-1000 or null');
+    }
+    return n;
+  };
+  if (body.budgetWarningThreshold !== undefined) {
+    updates.budgetWarningThreshold = warnPct(body.budgetWarningThreshold);
+  } else if (body.budgetWarningThresholds !== undefined) {
+    // Legacy array form: the first threshold becomes the warn-at percent.
     const v = body.budgetWarningThresholds;
     if (!Array.isArray(v)) {
       throw new RecError('budgetWarningThresholds must be an array');
@@ -875,10 +896,8 @@ export async function putSettings(body: Record<string, unknown>) {
       ...new Set(
         v.map((t) => Math.round(Number(t))).filter((t) => t > 0 && t <= 1000),
       ),
-    ]
-      .sort((a, b) => a - b)
-      .slice(0, 4);
-    updates.budgetWarningThresholds = ts;
+    ].sort((a, b) => a - b);
+    updates.budgetWarningThreshold = ts[0] ?? null;
   }
   for (const flag of ['priceChangeAlerts', 'weeklySummaryEnabled'] as const) {
     if (body[flag] !== undefined) {

@@ -87,12 +87,14 @@ export async function notify(
 
 // ---------- budget warnings ----------
 
-const MAX_THRESHOLD = 1000;
+/** Every budget row alerts once it passes 100% of its limit. */
+const OVER_BUDGET_PCT = 101;
 
 /**
- * Budget row keys the user has muted per-category (checkbox in Organize →
- * Categories). The bills row is a single aggregate, so it counts as muted
- * only when every bills-group category is muted.
+ * Budget row keys the user has muted per-category (checkbox in Alerts).
+ * Only suppresses the "warn at" alert — the over-budget alert always
+ * fires. The bills row is a single aggregate, so it counts as muted only
+ * when every bills-group category is muted.
  */
 async function mutedBudgetKeys() {
   const cats = await listCategories();
@@ -116,19 +118,17 @@ function monthLabel(month: string) {
 }
 
 /**
- * After a sync: warn once per budget row per month at each configured
- * threshold (default 90% and 100%). Skipped entirely while a CSV import
- * is committing, since import transactions would trip thresholds early.
+ * After a sync: warn once per budget row per month. Every row alerts when
+ * it passes OVER_BUDGET_PCT; rows whose category isn't muted also alert at
+ * the configured "warn at" percent. Skipped entirely while a CSV import is
+ * committing, since import transactions would trip thresholds early.
  */
 export async function runBudgetAlerts(month?: string) {
   try {
     const m = month ?? todayNY().slice(0, 7);
     if (m !== todayNY().slice(0, 7)) return { sent: 0 };
     const settings = await getSettings();
-    const thresholds = (settings.budgetWarningThresholds ?? [])
-      .filter((t) => t > 0 && t <= MAX_THRESHOLD)
-      .sort((a, b) => a - b);
-    if (thresholds.length === 0) return { sent: 0 };
+    const warnPct = settings.budgetWarningThreshold;
 
     const imports = await queryAll('IMPORT');
     if (imports.some((r) => r.status === 'committing')) {
@@ -137,25 +137,37 @@ export async function runBudgetAlerts(month?: string) {
 
     const [budgets, muted] = await Promise.all([
       getBudgets(m),
-      mutedBudgetKeys(),
+      warnPct == null ? Promise.resolve(new Set<string>()) : mutedBudgetKeys(),
     ]);
     let sent = 0;
     for (const row of budgets.categories) {
-      if (muted.has(row.key)) continue;
       if (row.limit == null || row.limit <= 0) continue;
       const pct = (row.budgetSpent / row.limit) * 100;
-      for (const t of thresholds) {
-        if (pct < t) continue;
-        const key = `budget:${m}:${row.key}:${t}`;
-        if (await wasSent(key)) continue;
-        await markSent(key);
-        await notify(
-          'budget',
-          `${row.name} is at ${Math.round(pct)}% of its ${monthLabel(m)} budget — ${fmtMoney(row.budgetSpent)} of ${fmtMoney(row.limit)} spent.`,
-          { month: m, key: row.key, threshold: t, pct: Math.round(pct) },
-        );
-        sent++;
+      const pctRounded = Math.round(pct);
+
+      if (pct >= OVER_BUDGET_PCT) {
+        const key = `budget:${m}:${row.key}:${OVER_BUDGET_PCT}`;
+        if (!(await wasSent(key))) {
+          await markSent(key);
+          await notify(
+            'budget',
+            `${row.name} is over its ${monthLabel(m)} budget — ${fmtMoney(row.budgetSpent)} of ${fmtMoney(row.limit)} spent.`,
+            { month: m, key: row.key, threshold: OVER_BUDGET_PCT, pct: pctRounded },
+          );
+          sent++;
+        }
       }
+
+      if (warnPct == null || muted.has(row.key) || pct < warnPct) continue;
+      const key = `budget:${m}:${row.key}:${warnPct}`;
+      if (await wasSent(key)) continue;
+      await markSent(key);
+      await notify(
+        'budget',
+        `${row.name} is at ${pctRounded}% of its ${monthLabel(m)} budget — ${fmtMoney(row.budgetSpent)} of ${fmtMoney(row.limit)} spent.`,
+        { month: m, key: row.key, threshold: warnPct, pct: pctRounded },
+      );
+      sent++;
     }
     return { sent };
   } catch (e) {
@@ -289,24 +301,14 @@ export async function runDigest(opts: { force?: boolean } = {}) {
     }
 
     const month = today.slice(0, 7);
-    const [budgets, rec, muted] = await Promise.all([
-      getBudgets(month),
-      listRecurring(),
-      mutedBudgetKeys(),
-    ]);
+    const [budgets, rec] = await Promise.all([getBudgets(month), listRecurring()]);
     const horizon = addDays(today, 7);
     const upcoming = [...rec.bills, ...rec.cardPayments]
       .filter((b) => b.nextDate >= today && b.nextDate <= horizon)
       .slice(0, 5)
       .map((b) => b.name);
     const over = budgets.categories
-      .filter(
-        (r) =>
-          !muted.has(r.key) &&
-          r.limit != null &&
-          r.limit > 0 &&
-          r.budgetSpent > r.limit,
-      )
+      .filter((r) => r.limit != null && r.limit > 0 && r.budgetSpent > r.limit)
       .map((r) => ({
         name: r.name,
         overBy: r.budgetSpent - (r.limit ?? 0),

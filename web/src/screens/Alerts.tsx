@@ -6,7 +6,11 @@ import {
   type SettingsResponse,
 } from '../api/recurring';
 import { triggerDigest } from '../api/notifications';
+import { getCategories } from '../api/transactions';
+import { updateCategory } from '../api/organize';
+import { CategoryIcon } from '../components/CategoryIcon';
 import { ErrorState, Loading } from '../components/States';
+import type { Category } from '../types';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -18,8 +22,8 @@ function hourLabel(h: number) {
 
 export function Alerts({ onBack }: { onBack?: () => void }) {
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
-  const [first, setFirst] = useState('');
-  const [second, setSecond] = useState('');
+  const [threshold, setThreshold] = useState('');
+  const [cats, setCats] = useState<Category[]>([]);
   const [priceChanges, setPriceChanges] = useState(true);
   const [weeklyEnabled, setWeeklyEnabled] = useState(true);
   const [day, setDay] = useState(0);
@@ -34,10 +38,9 @@ export function Alerts({ onBack }: { onBack?: () => void }) {
     getSettings()
       .then((s) => {
         setSettings(s);
-        setFirst(String(s.budgetWarningThresholds[0] ?? ''));
-        setSecond(
-          s.budgetWarningThresholds[1] != null
-            ? String(s.budgetWarningThresholds[1])
+        setThreshold(
+          s.budgetWarningThreshold != null
+            ? String(s.budgetWarningThreshold)
             : '',
         );
         setPriceChanges(s.priceChangeAlerts);
@@ -48,6 +51,9 @@ export function Alerts({ onBack }: { onBack?: () => void }) {
       .catch((e) =>
         setError(e instanceof Error ? e.message : "Can't load settings"),
       );
+    getCategories()
+      .then((r) => setCats(r.categories))
+      .catch(() => {});
   }, []);
 
   const parsePct = (v: string) => {
@@ -57,19 +63,17 @@ export function Alerts({ onBack }: { onBack?: () => void }) {
   };
 
   const save = useCallback(async () => {
-    const t1 = parsePct(first);
-    const t2 = parsePct(second);
-    if ((first.trim() !== '' && t1 === null) || (second.trim() !== '' && t2 === null)) {
-      setError('Thresholds must be between 1 and 1000');
+    const t = parsePct(threshold);
+    if (threshold.trim() !== '' && t === null) {
+      setError('Threshold must be between 1 and 1000');
       return;
     }
     setSaving(true);
     setError('');
     setSaved(false);
     try {
-      const thresholds = [t1, t2].filter((t): t is number => t !== null);
       const res = await updateSettings({
-        budgetWarningThresholds: thresholds,
+        budgetWarningThreshold: threshold.trim() === '' ? null : t,
         priceChangeAlerts: priceChanges,
         weeklySummaryEnabled: weeklyEnabled,
         weeklySummaryDay: day,
@@ -83,7 +87,28 @@ export function Alerts({ onBack }: { onBack?: () => void }) {
       setSaving(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [first, second, priceChanges, weeklyEnabled, day, hour]);
+  }, [threshold, priceChanges, weeklyEnabled, day, hour]);
+
+  const toggleCategoryAlerts = async (c: Category) => {
+    const muted = c.alertsMuted === true;
+    setCats((list) =>
+      list.map((x) => (x.id === c.id ? { ...x, alertsMuted: !muted } : x)),
+    );
+    try {
+      await updateCategory(c.id, { alertsMuted: !muted });
+    } catch {
+      setCats((list) =>
+        list.map((x) => (x.id === c.id ? { ...x, alertsMuted: muted } : x)),
+      );
+      setError("Couldn't update alerts");
+    }
+  };
+
+  // Only bills/spending categories can have budget alerts; funds and
+  // income/excluded groups never appear in budget rows.
+  const alertableCats = cats
+    .filter((c) => (c.group === 'bills' || c.group === 'spending') && !c.fund)
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   const sendDigest = async () => {
     setDigestBusy(true);
@@ -128,31 +153,58 @@ export function Alerts({ onBack }: { onBack?: () => void }) {
         <div className="card" style={{ marginBottom: 12 }}>
           <h3 style={{ margin: '0 0 4px', fontSize: 16 }}>Budget warnings</h3>
           <p className="muted" style={{ fontSize: 13, margin: '0 0 12px' }}>
-            Get notified when a budget gets close to its limit. Leave both
-            empty to turn these off.
+            Get notified when a budget gets close to its limit. Every category
+            alerts once it goes over 100% — use the checkboxes below to
+            choose which categories also warn early. Leave empty to turn off
+            early warnings.
           </p>
-          <div style={{ display: 'flex', gap: 12 }}>
-            <div className="field" style={{ flex: 1, minWidth: 0 }}>
-              <label htmlFor="alert-first">Warn at %</label>
-              <input
-                id="alert-first"
-                inputMode="numeric"
-                value={first}
-                onChange={(e) => setFirst(e.target.value.replace(/[^0-9]/g, ''))}
-                placeholder="90"
-              />
-            </div>
-            <div className="field" style={{ flex: 1, minWidth: 0 }}>
-              <label htmlFor="alert-second">Then at %</label>
-              <input
-                id="alert-second"
-                inputMode="numeric"
-                value={second}
-                onChange={(e) => setSecond(e.target.value.replace(/[^0-9]/g, ''))}
-                placeholder="100"
-              />
-            </div>
+          <div className="field" style={{ maxWidth: 140 }}>
+            <label htmlFor="alert-threshold">Warn at %</label>
+            <input
+              id="alert-threshold"
+              inputMode="numeric"
+              value={threshold}
+              onChange={(e) => setThreshold(e.target.value.replace(/[^0-9]/g, ''))}
+              placeholder="90"
+            />
           </div>
+        </div>
+      )}
+
+      {settings && alertableCats.length > 0 && (
+        <div className="card" style={{ padding: '4px 16px', marginBottom: 12 }}>
+          <h3 style={{ margin: '10px 0 4px', fontSize: 15 }}>Category alerts</h3>
+          <p className="muted" style={{ fontSize: 13, margin: '0 0 4px' }}>
+            Uncheck a category to skip its "warn at" alert. Over-budget alerts
+            always send.
+          </p>
+          {alertableCats.map((c) => (
+            <label
+              key={c.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '8px 0',
+                borderBottom: '1px solid var(--line)',
+                minHeight: 44,
+                opacity: c.hidden ? 0.5 : 1,
+                cursor: 'pointer',
+              }}
+            >
+              <CategoryIcon icon={c.icon} color={c.color} size={30} />
+              <span style={{ flex: 1, minWidth: 0, fontSize: 15 }}>
+                {c.name}
+              </span>
+              <input
+                type="checkbox"
+                checked={c.alertsMuted !== true}
+                onChange={() => toggleCategoryAlerts(c)}
+                aria-label={`Budget alerts for ${c.name}`}
+                style={{ width: 20, height: 20, flexShrink: 0 }}
+              />
+            </label>
+          ))}
         </div>
       )}
 
