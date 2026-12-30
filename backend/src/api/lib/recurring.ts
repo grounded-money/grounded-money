@@ -22,6 +22,7 @@ export type RecFrequency =
   | 'semimonthly'
   | 'monthly'
   | 'bimonthly'
+  | 'quarterly'
   | 'biannual'
   | 'yearly'
   | 'unknown';
@@ -40,6 +41,7 @@ const FREQ_MAP: Record<string, RecFrequency> = {
   SEMI_MONTHLY: 'semimonthly',
   MONTHLY: 'monthly',
   BI_MONTHLY: 'bimonthly',
+  QUARTERLY: 'quarterly',
   SEMI_ANNUALLY: 'biannual',
   ANNUALLY: 'yearly',
 };
@@ -50,6 +52,7 @@ export const REC_FREQUENCIES: RecFrequency[] = [
   'semimonthly',
   'monthly',
   'bimonthly',
+  'quarterly',
   'biannual',
   'yearly',
 ];
@@ -60,6 +63,7 @@ export const FREQ_LABELS: Record<RecFrequency, string> = {
   semimonthly: 'Twice a month',
   monthly: 'Monthly',
   bimonthly: 'Every 2 months',
+  quarterly: 'Every 3 months',
   biannual: 'Every 6 months',
   yearly: 'Yearly',
   unknown: 'Recurring',
@@ -111,6 +115,8 @@ export function stepDate(
       return addDays(date, 15);
     case 'bimonthly':
       return addMonths(date, 2, dom);
+    case 'quarterly':
+      return addMonths(date, 3, dom);
     case 'biannual':
       return addMonths(date, 6, dom);
     case 'yearly':
@@ -155,6 +161,8 @@ export function avgDaysFor(freq: RecFrequency, avgDays?: number | null) {
       return 30.44;
     case 'bimonthly':
       return 60.88;
+    case 'quarterly':
+      return 91.31;
     case 'biannual':
       return 182.62;
     case 'yearly':
@@ -179,6 +187,8 @@ export function monthlyEquivalent(
       return amountCents * 2;
     case 'bimonthly':
       return Math.round(amountCents / 2);
+    case 'quarterly':
+      return Math.round(amountCents / 3);
     case 'biannual':
       return Math.round(amountCents / 6);
     case 'yearly':
@@ -207,6 +217,8 @@ export function yearlyTotal(
       return amountCents * 24;
     case 'bimonthly':
       return amountCents * 6;
+    case 'quarterly':
+      return amountCents * 4;
     case 'biannual':
       return amountCents * 2;
     case 'yearly':
@@ -855,6 +867,7 @@ export function inferRecurringFrequency(dates: string[]) {
     { frequency: 'biweekly', avg: 14, tol: 3 },
     { frequency: 'monthly', avg: 30.44, tol: 5 },
     { frequency: 'bimonthly', avg: 60.88, tol: 7 },
+    { frequency: 'quarterly', avg: 91.31, tol: 10 },
     { frequency: 'biannual', avg: 182.62, tol: 18 },
     { frequency: 'yearly', avg: 365.25, tol: 22 },
   ];

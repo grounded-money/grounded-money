@@ -41,6 +41,7 @@ const FREQ_LABELS: Record<RecFrequency, string> = {
   semimonthly: 'Twice a month',
   monthly: 'Monthly',
   bimonthly: 'Every 2 months',
+  quarterly: 'Every 3 months',
   biannual: 'Every 6 months',
   yearly: 'Yearly',
   unknown: 'Recurring',
@@ -52,6 +53,7 @@ const EDIT_FREQS: RecFrequency[] = [
   'semimonthly',
   'monthly',
   'bimonthly',
+  'quarterly',
   'biannual',
   'yearly',
 ];
@@ -94,6 +96,8 @@ function stepBill(b: RecurringBill, date: string): string {
       return addDays(date, 15);
     case 'bimonthly':
       return addMonths(date, 2, dom);
+    case 'quarterly':
+      return addMonths(date, 3, dom);
     case 'biannual':
       return addMonths(date, 6, dom);
     case 'yearly':
@@ -140,6 +144,8 @@ function stepFreqDate(
       return addDays(date, 15);
     case 'bimonthly':
       return addMonths(date, 2, dom);
+    case 'quarterly':
+      return addMonths(date, 3, dom);
     case 'biannual':
       return addMonths(date, 6, dom);
     case 'yearly':

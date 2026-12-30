@@ -23,6 +23,8 @@ describe('stepDate', () => {
     expect(stepDate('2026-02-28', 'biannual', null, 31)).toBe('2026-08-31');
     expect(stepDate('2026-01-31', 'bimonthly', null, 31)).toBe('2026-03-31');
     expect(stepDate('2026-11-30', 'bimonthly', null, 30)).toBe('2027-01-30');
+    expect(stepDate('2026-01-31', 'quarterly', null, 31)).toBe('2026-04-30');
+    expect(stepDate('2026-10-31', 'quarterly', null, 31)).toBe('2027-01-31');
   });
 
   it('uses avgDays for unknown frequency', () => {
@@ -58,10 +60,12 @@ describe('equivalents', () => {
     expect(monthlyEquivalent(10000, 'biweekly')).toBe(Math.round((10000 * 26) / 12));
     expect(monthlyEquivalent(10000, 'semimonthly')).toBe(20000);
     expect(monthlyEquivalent(10000, 'bimonthly')).toBe(5000);
+    expect(monthlyEquivalent(10000, 'quarterly')).toBe(3333);
     expect(monthlyEquivalent(10000, 'biannual')).toBe(1667);
     expect(monthlyEquivalent(120000, 'yearly')).toBe(10000);
     expect(yearlyTotal(10000, 'monthly')).toBe(120000);
     expect(yearlyTotal(10000, 'bimonthly')).toBe(60000);
+    expect(yearlyTotal(10000, 'quarterly')).toBe(40000);
     expect(yearlyTotal(10000, 'biannual')).toBe(20000);
     expect(yearlyTotal(10000, 'weekly')).toBe(520000);
     expect(yearlyTotal(120000, 'yearly')).toBe(120000);
@@ -76,7 +80,7 @@ describe('equivalents', () => {
 });
 
 describe('inferRecurringFrequency', () => {
-  it('detects monthly, bimonthly, biannual and semimonthly charge patterns', () => {
+  it('detects monthly, bimonthly, quarterly, biannual and semimonthly charge patterns', () => {
     expect(
       inferRecurringFrequency([
         '2026-01-15',
@@ -93,6 +97,14 @@ describe('inferRecurringFrequency', () => {
         '2026-07-15',
       ])?.frequency,
     ).toBe('bimonthly');
+    expect(
+      inferRecurringFrequency([
+        '2026-01-15',
+        '2026-04-15',
+        '2026-07-15',
+        '2026-10-15',
+      ])?.frequency,
+    ).toBe('quarterly');
     expect(
       inferRecurringFrequency([
         '2025-08-15',
