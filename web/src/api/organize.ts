@@ -19,6 +19,7 @@ export function updateCategory(
   body: {
     name?: string;
     hidden?: boolean;
+    alertsMuted?: boolean;
     icon?: string;
     color?: string;
     group?: string;

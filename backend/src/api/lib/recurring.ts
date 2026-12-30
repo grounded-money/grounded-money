@@ -840,7 +840,7 @@ export async function getSettings() {
   const thresholds = rec.budgetWarningThresholds;
   return {
     budgetWarningThresholds: Array.isArray(thresholds)
-      ? (thresholds as number[]).filter((t) => t > 0 && t <= 100)
+      ? (thresholds as number[]).filter((t) => t > 0 && t <= 1000)
       : [90, 100],
     priceChangeAlerts: rec.priceChangeAlerts !== false,
     weeklySummaryEnabled: rec.weeklySummaryEnabled !== false,
@@ -873,7 +873,7 @@ export async function putSettings(body: Record<string, unknown>) {
     }
     const ts = [
       ...new Set(
-        v.map((t) => Math.round(Number(t))).filter((t) => t > 0 && t <= 100),
+        v.map((t) => Math.round(Number(t))).filter((t) => t > 0 && t <= 1000),
       ),
     ]
       .sort((a, b) => a - b)

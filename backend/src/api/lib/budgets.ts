@@ -4,8 +4,8 @@ import { now, todayNY, txnRowsForMonths } from './transactions.js';
 
 export class BudgetError extends Error {}
 
-const BUDGET_PK = 'BUDGET';
-const BILLS_KEY = 'group:bills';
+export const BUDGET_PK = 'BUDGET';
+export const BILLS_KEY = 'group:bills';
 const INCOME_KEY = 'INCOME';
 
 const MONTH_RE = /^\d{4}-\d{2}$/;

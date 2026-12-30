@@ -18,7 +18,7 @@ export interface Account {
   loanOriginal?: number | null;
   isHome?: boolean;
   manualKind?: 'asset' | 'debt';
-  assetGroup?: 'cash' | 'investments' | 'other';
+  assetGroup?: 'cash' | 'investments' | 'crypto' | 'other';
   debtKind?: 'credit' | 'loan';
   updatedAt: string;
 }
@@ -76,6 +76,7 @@ export interface Category {
   color: string;
   hidden?: boolean;
   fund?: boolean;
+  alertsMuted?: boolean;
   fundTarget?: number | null; // cents
   fundMonthly?: number | null; // cents
   fundStart?: string | null; // YYYY-MM

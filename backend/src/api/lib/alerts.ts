@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { getSecret } from './aws.js';
 import { getItem, putItem, queryAll, updateItem } from './db.js';
-import { getBudgets } from './budgets.js';
+import { BILLS_KEY, getBudgets } from './budgets.js';
+import { listCategories } from './categories.js';
 import { getSettings, listRecurring } from './recurring.js';
 import { now, todayNY } from './transactions.js';
 
@@ -86,6 +87,25 @@ export async function notify(
 
 // ---------- budget warnings ----------
 
+const MAX_THRESHOLD = 1000;
+
+/**
+ * Budget row keys the user has muted per-category (checkbox in Organize →
+ * Categories). The bills row is a single aggregate, so it counts as muted
+ * only when every bills-group category is muted.
+ */
+async function mutedBudgetKeys() {
+  const cats = await listCategories();
+  const muted = new Set(
+    cats.filter((c) => c.alertsMuted === true).map((c) => c.id),
+  );
+  const bills = cats.filter((c) => c.group === 'bills');
+  if (bills.length > 0 && bills.every((c) => muted.has(c.id))) {
+    muted.add(BILLS_KEY);
+  }
+  return muted;
+}
+
 function monthLabel(month: string) {
   const [y, m] = month.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-US', {
@@ -106,7 +126,7 @@ export async function runBudgetAlerts(month?: string) {
     if (m !== todayNY().slice(0, 7)) return { sent: 0 };
     const settings = await getSettings();
     const thresholds = (settings.budgetWarningThresholds ?? [])
-      .filter((t) => t > 0 && t <= 100)
+      .filter((t) => t > 0 && t <= MAX_THRESHOLD)
       .sort((a, b) => a - b);
     if (thresholds.length === 0) return { sent: 0 };
 
@@ -115,9 +135,13 @@ export async function runBudgetAlerts(month?: string) {
       return { sent: 0, skipped: 'import' };
     }
 
-    const budgets = await getBudgets(m);
+    const [budgets, muted] = await Promise.all([
+      getBudgets(m),
+      mutedBudgetKeys(),
+    ]);
     let sent = 0;
     for (const row of budgets.categories) {
+      if (muted.has(row.key)) continue;
       if (row.limit == null || row.limit <= 0) continue;
       const pct = (row.budgetSpent / row.limit) * 100;
       for (const t of thresholds) {
@@ -265,14 +289,24 @@ export async function runDigest(opts: { force?: boolean } = {}) {
     }
 
     const month = today.slice(0, 7);
-    const [budgets, rec] = await Promise.all([getBudgets(month), listRecurring()]);
+    const [budgets, rec, muted] = await Promise.all([
+      getBudgets(month),
+      listRecurring(),
+      mutedBudgetKeys(),
+    ]);
     const horizon = addDays(today, 7);
     const upcoming = [...rec.bills, ...rec.cardPayments]
       .filter((b) => b.nextDate >= today && b.nextDate <= horizon)
       .slice(0, 5)
       .map((b) => b.name);
     const over = budgets.categories
-      .filter((r) => r.limit != null && r.limit > 0 && r.budgetSpent > r.limit)
+      .filter(
+        (r) =>
+          !muted.has(r.key) &&
+          r.limit != null &&
+          r.limit > 0 &&
+          r.budgetSpent > r.limit,
+      )
       .map((r) => ({
         name: r.name,
         overBy: r.budgetSpent - (r.limit ?? 0),

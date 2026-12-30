@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Info, Plus, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, Info, Plus, RefreshCw, Wallet } from 'lucide-react';
 import { getAccounts, refreshBalances } from '../api/plaid';
 import { getBudgets, type BudgetsResponse } from '../api/budgets';
 import { getNetWorth, type NetWorthResponse } from '../api/networth';
@@ -42,6 +42,16 @@ const GROUPS: { key: GroupKey; label: string }[] = [
 ];
 
 function groupOf(a: Account): GroupKey {
+  if (a.manual) {
+    if (a.manualKind === 'debt') {
+      return a.debtKind === 'loan' ? 'loans' : 'cards';
+    }
+    if (a.assetGroup === 'investments' || a.assetGroup === 'crypto') {
+      return 'investments';
+    }
+    if (a.assetGroup === 'cash') return 'savings';
+    return 'other';
+  }
   if (a.type === 'credit') return 'cards';
   if (a.type === 'investment' || a.type === 'brokerage') return 'investments';
   if (a.type === 'loan') return 'loans';
@@ -194,7 +204,6 @@ export function Home({
     const map = new Map<GroupKey, Account[]>();
     for (const g of GROUPS) map.set(g.key, []);
     for (const a of data?.accounts ?? []) {
-      if (a.manual) continue; // manual net-worth items live on the Net worth screen
       map.get(groupOf(a))!.push(a);
     }
     return map;
@@ -375,7 +384,25 @@ export function Home({
                       minHeight: 44,
                     }}
                   >
-                    <Logo item={itemById.get(a.itemId)} />
+                    {a.manual ? (
+                      <span
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: 6,
+                          background: 'var(--bg)',
+                          color: 'var(--accent)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Wallet size={16} />
+                      </span>
+                    ) : (
+                      <Logo item={itemById.get(a.itemId)} />
+                    )}
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span
                         style={{
@@ -389,11 +416,19 @@ export function Home({
                         {a.nickname}
                       </span>
                       <span className="muted" style={{ fontSize: 13 }}>
-                        ···{a.mask ?? '----'} |{' '}
-                        {itemById.get(a.itemId)?.institution ?? ''}
+                        {a.manual
+                          ? `Manual${
+                              a.updatedAt
+                                ? ` · updated ${new Date(a.updatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+                                : ''
+                            }`
+                          : `···${a.mask ?? '----'} | ${
+                              itemById.get(a.itemId)?.institution ?? ''
+                            }`}
                       </span>
                     </span>
-                    {itemById.get(a.itemId)?.status !== 'ok' && (
+                    {!a.manual &&
+                      itemById.get(a.itemId)?.status !== 'ok' && (
                       <button
                         className="btn btn-secondary"
                         style={{ minHeight: 32, padding: '4px 10px', fontSize: 13 }}

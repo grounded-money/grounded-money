@@ -143,12 +143,21 @@ export function TxnDetail({
 
         <div className="sheet-body">
           <div className="field">
-            <label htmlFor="txn-category">Category</label>
-            <CategoryPicker
-              id="txn-category"
-              categories={categories}
-              value={txn.categoryId}
-              onChange={(id) => patch({ categoryId: id })}
+            <label htmlFor="txn-rename">Rename</label>
+            <input
+              id="txn-rename"
+              type="text"
+              value={name}
+              placeholder={txn.name}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={() => {
+                if (name !== (txn.customName ?? '')) {
+                  patch({ name });
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              }}
             />
           </div>
 
@@ -168,21 +177,12 @@ export function TxnDetail({
           </div>
 
           <div className="field">
-            <label htmlFor="txn-rename">Rename</label>
-            <input
-              id="txn-rename"
-              type="text"
-              value={name}
-              placeholder={txn.name}
-              onChange={(e) => setName(e.target.value)}
-              onBlur={() => {
-                if (name !== (txn.customName ?? '')) {
-                  patch({ name });
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-              }}
+            <label htmlFor="txn-category">Category</label>
+            <CategoryPicker
+              id="txn-category"
+              categories={categories}
+              value={txn.categoryId}
+              onChange={(id) => patch({ categoryId: id })}
             />
           </div>
 

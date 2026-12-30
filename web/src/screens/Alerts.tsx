@@ -53,14 +53,14 @@ export function Alerts({ onBack }: { onBack?: () => void }) {
   const parsePct = (v: string) => {
     if (v.trim() === '') return null;
     const n = Number(v);
-    return Number.isFinite(n) && n > 0 && n <= 100 ? Math.round(n) : null;
+    return Number.isFinite(n) && n > 0 && n <= 1000 ? Math.round(n) : null;
   };
 
   const save = useCallback(async () => {
     const t1 = parsePct(first);
     const t2 = parsePct(second);
     if ((first.trim() !== '' && t1 === null) || (second.trim() !== '' && t2 === null)) {
-      setError('Thresholds must be between 1 and 100');
+      setError('Thresholds must be between 1 and 1000');
       return;
     }
     setSaving(true);

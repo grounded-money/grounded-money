@@ -13,6 +13,8 @@ export interface Category {
   fundMonthly?: number | null;
   /** First month (YYYY-MM) contributions count toward the fund. */
   fundStart?: string | null;
+  /** When true, budget alerts and digest "over budget" skip this category. */
+  alertsMuted?: boolean;
 }
 
 const c = (
@@ -175,6 +177,7 @@ export async function listCategories(): Promise<Category[]> {
       icon: o?.icon ?? c.icon,
       color: o?.color ?? c.color,
       hidden: o?.hidden === true,
+      alertsMuted: o?.alertsMuted === true,
       ...fundFields(o),
     };
   });
@@ -226,6 +229,9 @@ export async function updateCategory(id: string, body: Record<string, unknown>) 
     if (v) updates.name = v;
   }
   if (body.hidden !== undefined) updates.hidden = body.hidden === true;
+  if (body.alertsMuted !== undefined) {
+    updates.alertsMuted = body.alertsMuted === true;
+  }
   if (body.icon !== undefined && typeof body.icon === 'string') {
     updates.icon = body.icon;
   }
