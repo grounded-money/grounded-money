@@ -213,7 +213,7 @@
 
 .btn {
   background: var(--accent);
-  color: #10231f;
+  color: var(--accent-contrast);
   border-radius: 10px;
   padding: 12px 16px;
   font-weight: 600;
@@ -462,7 +462,7 @@
 
 .segmented button.active {
   background: var(--accent);
-  color: #10231f;
+  color: var(--accent-contrast);
   font-weight: 600;
 }
 
@@ -490,8 +490,11 @@
 .switch-row input {
   width: 48px;
   height: 28px;
-  accent-color: var(--accent);
   cursor: pointer;
+}
+
+input[type='checkbox'] {
+  accent-color: var(--accent);
 }
 
 .icon-grid {
@@ -528,7 +531,7 @@
 }
 
 .color-choice.active {
-  border-color: #fff;
+  border-color: var(--text);
   box-shadow: 0 0 0 2px var(--accent);
 }
 
@@ -854,13 +857,13 @@
 }
 .cal-today {
   background: var(--accent);
-  color: #10201c;
+  color: var(--accent-contrast);
 }
 .cal-today .cal-dots i {
-  background: #10201c;
+  background: var(--accent-contrast);
 }
 .cal-today .cal-dow {
-  color: #10201c;
+  color: var(--accent-contrast);
 }
 .cal-dow {
   font-size: 10px;

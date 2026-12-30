@@ -26,6 +26,7 @@ interface ScreenProps {
   onOpenBudgets?: () => void;
   onOpenNetWorth?: () => void;
   onOpenGoals?: () => void;
+  rootViewResetToken?: number;
   reviewOnly?: boolean;
   onExitReview?: () => void;
 }
@@ -43,6 +44,7 @@ function Shell() {
   const [tab, setTab] = useState<Tab>('home');
   const [activityReview, setActivityReview] = useState(false);
   const [moreView, setMoreView] = useState<MoreView>('menu');
+  const [spendingRootResetToken, setSpendingRootResetToken] = useState(0);
 
   if (state.status === 'loading') {
     return (
@@ -82,6 +84,9 @@ function Shell() {
   };
   const onTabChange = (nextTab: Tab) => {
     if (nextTab === 'more') setMoreView('menu');
+    if (nextTab === 'spending') {
+      setSpendingRootResetToken((token) => token + 1);
+    }
     setTab(nextTab);
   };
   return (
@@ -118,6 +123,7 @@ function Shell() {
               onOpenBudgets={onOpenBudgets}
               onOpenNetWorth={onOpenNetWorth}
               onOpenGoals={onOpenGoals}
+              rootViewResetToken={spendingRootResetToken}
               reviewOnly={activityReview}
               onExitReview={() => setActivityReview(false)}
             />

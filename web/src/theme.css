@@ -5,9 +5,11 @@
   --text: #eef3ef;
   --muted: #a3b5ad;
   --accent: #5cc8b2;
+  --accent-contrast: #10231f;
   --prior: #4a6b86;
   --good: #93d177;
   --warn: #f0b54d;
+  --warn-contrast: #1a1206;
 
   font-family: 'Source Sans 3', system-ui, sans-serif;
   color: var(--text);

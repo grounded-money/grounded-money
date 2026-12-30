@@ -23,9 +23,11 @@ Dark theme, calm and ledger-like. Numbers are the focal point.
 | `--text` | `#EEF3EF` | primary |
 | `--muted` | `#A3B5AD` | secondary |
 | `--accent` | `#5CC8B2` | actions, current data |
+| `--accent-contrast` | `#10231F` | text and marks on accent backgrounds |
 | `--prior` | `#4A6B86` | comparison data |
 | `--good` | `#93D177` | under budget, income |
 | `--warn` | `#F0B54D` | near or over limit |
+| `--warn-contrast` | `#1A1206` | text on warning backgrounds |
 
 - Type: Source Sans 3 (fallback `system-ui`), tabular figures. Hero amount 40/700, section title 18/600, row title 17/500, secondary 14/400.
 - Spacing: 4px grid. Screen padding 16, card padding 20, row height at least 64. Card radius 14, sheets 20 (top), buttons 10.

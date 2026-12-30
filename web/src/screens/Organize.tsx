@@ -376,7 +376,7 @@ function DeleteCategorySheet({
         </button>
         <button
           className="btn"
-          style={{ background: 'var(--warn)', color: '#1a1206' }}
+          style={{ background: 'var(--warn)', color: 'var(--warn-contrast)' }}
           disabled={busy}
           onClick={async () => {
             setBusy(true);

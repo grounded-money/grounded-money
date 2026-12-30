@@ -440,7 +440,7 @@ function ImportRow({
               padding: '4px 10px',
               fontSize: 13,
               background: 'var(--warn)',
-              color: '#1a1206',
+              color: 'var(--warn-contrast)',
             }}
             disabled={busy}
             onClick={async () => {

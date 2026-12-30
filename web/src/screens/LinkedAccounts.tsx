@@ -168,7 +168,7 @@ export function LinkedAccounts({ onBack }: { onBack: () => void }) {
                   <span className="muted" style={{ fontSize: 13 }}>
                     Unlink? This does not free a connection slot.
                   </span>
-                  <button className="btn" style={{ minHeight: 32, padding: '4px 10px', background: 'var(--warn)', color: '#1a1206' }} onClick={() => doUnlink(item.SK)}>
+                  <button className="btn" style={{ minHeight: 32, padding: '4px 10px', background: 'var(--warn)', color: 'var(--warn-contrast)' }} onClick={() => doUnlink(item.SK)}>
                     Unlink
                   </button>
                   <button className="btn btn-secondary" style={{ minHeight: 32, padding: '4px 10px' }} onClick={() => setConfirmUnlink(null)}>

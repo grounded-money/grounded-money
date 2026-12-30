@@ -32,8 +32,18 @@ type CategoryDetailTarget = Pick<
   CategorySpend,
   'categoryId' | 'name' | 'icon' | 'color'
 >;
+type CategoryDetailState = {
+  category: CategoryDetailTarget;
+  rootViewResetToken?: number;
+};
 
-export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
+export function Spending({
+  onOpenBudgets,
+  rootViewResetToken,
+}: {
+  onOpenBudgets?: () => void;
+  rootViewResetToken?: number;
+}) {
   const [range, setRange] = useState<SpendRange>('month');
   const [includeBills, setIncludeBills] = useState(true);
   const [periodKey, setPeriodKey] = useState<string | undefined>();
@@ -47,12 +57,16 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
   const [showAll, setShowAll] = useState(false);
   const [showAllLarge, setShowAllLarge] = useState(false);
   const [showSplit, setShowSplit] = useState(false);
-  const [detail, setDetail] = useState<CategoryDetailTarget | null>(null);
+  const [detail, setDetail] = useState<CategoryDetailState | null>(null);
   const [txnDetail, setTxnDetail] = useState<Transaction | null>(null);
   const [catForTxn, setCatForTxn] = useState<Transaction | null>(null);
   const requestId = useRef(0);
   const previousQuery = useRef({ range, includeBills, periodKey });
   const periodPickerRef = useRef<HTMLDivElement>(null);
+  const activeDetail =
+    detail && detail.rootViewResetToken === rootViewResetToken
+      ? detail.category
+      : null;
 
   const load = useCallback(async (billsChanged = false) => {
     const currentRequest = ++requestId.current;
@@ -103,20 +117,20 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
   }, [loadMeta]);
 
   useEffect(() => {
-    if (!detail && data?.range === range && periodPickerRef.current) {
+    if (!activeDetail && data?.range === range && periodPickerRef.current) {
       periodPickerRef.current.scrollLeft = periodPickerRef.current.scrollWidth;
     }
-  }, [data?.range, range, detail]);
+  }, [data?.range, range, activeDetail]);
 
   const catById = useMemo(
     () => new Map(categories.map((c) => [c.id, c] as const)),
     [categories],
   );
 
-  if (detail) {
+  if (activeDetail) {
     return (
       <CategoryDetail
-        category={detail}
+        category={activeDetail}
         categories={categories}
         onBack={() => setDetail(null)}
         onChanged={refresh}
@@ -350,7 +364,9 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
                         key={r.categoryId}
                         row={r}
                         total={total}
-                        onClick={() => setDetail(r)}
+                        onClick={() =>
+                          setDetail({ category: r, rootViewResetToken })
+                        }
                       />
                     ),
                   )}
@@ -385,7 +401,9 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
                     type="button"
                     key={t.categoryId}
                     aria-label={`View ${t.name} transactions`}
-                    onClick={() => setDetail(t)}
+                    onClick={() =>
+                      setDetail({ category: t, rootViewResetToken })
+                    }
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -552,7 +570,9 @@ export function Spending({ onOpenBudgets }: { onOpenBudgets?: () => void }) {
                   type="button"
                   key={e.categoryId}
                   aria-label={`View ${e.count} transactions in ${e.name}`}
-                  onClick={() => setDetail(e)}
+                  onClick={() =>
+                    setDetail({ category: e, rootViewResetToken })
+                  }
                   style={{
                     display: 'flex',
                     alignItems: 'center',

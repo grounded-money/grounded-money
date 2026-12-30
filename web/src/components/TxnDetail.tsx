@@ -441,7 +441,7 @@ export function TxnDetail({
                   </span>
                   <button
                     className="btn"
-                    style={{ minHeight: 36, padding: '6px 12px', background: 'var(--warn)', color: '#1a1206' }}
+                    style={{ minHeight: 36, padding: '6px 12px', background: 'var(--warn)', color: 'var(--warn-contrast)' }}
                     onClick={async () => {
                       await deleteTransaction(txn.id);
                       onDeleted();

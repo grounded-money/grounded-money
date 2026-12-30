@@ -831,7 +831,7 @@ function ManualItemSheet({
           {confirmDelete ? (
             <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
               <span className="muted" style={{ fontSize: 13 }}>Delete this item?</span>
-              <button className="btn" style={{ minHeight: 36, padding: '6px 12px', background: 'var(--warn)', color: '#1a1206' }} onClick={remove} disabled={saving}>
+              <button className="btn" style={{ minHeight: 36, padding: '6px 12px', background: 'var(--warn)', color: 'var(--warn-contrast)' }} onClick={remove} disabled={saving}>
                 Delete
               </button>
               <button className="btn btn-secondary" style={{ minHeight: 36, padding: '6px 12px' }} onClick={() => setConfirmDelete(false)}>
