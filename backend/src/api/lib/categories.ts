@@ -47,6 +47,7 @@ export const SEED_CATEGORIES: Category[] = [
   c('transfers', 'Transfers', 'excluded', 'arrow-left-right', '#4A6B86'),
   c('card-payments', 'Card Payments', 'excluded', 'credit-card', '#4A6B86'),
   c('reimbursements', 'Reimbursements', 'excluded', 'undo-2', '#4A6B86'),
+  c('split', 'Split', 'excluded', 'split', '#8FA8FF'),
 ];
 
 const PFC_MAP: Record<string, string> = {

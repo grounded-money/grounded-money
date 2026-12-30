@@ -497,6 +497,7 @@ function SplitEditor({
   onSaved: (t: Transaction) => void;
 }) {
   const [saving, setSaving] = useState(false);
+  const pickableCategories = categories.filter((c) => c.id !== 'split');
   const sign = txn.amount < 0 ? -1 : 1;
   const target = Math.abs(txn.amount) / 100;
   const total = rows.reduce((t, r) => t + (parseFloat(r.amount) || 0), 0);
@@ -530,7 +531,7 @@ function SplitEditor({
         <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <CategoryPicker
-              categories={categories}
+              categories={pickableCategories}
               value={r.categoryId}
               onChange={(id) =>
                 setRows(rows.map((x, j) => (j === i ? { ...x, categoryId: id } : x)))

@@ -29,8 +29,16 @@ import {
   Undo2,
   Utensils,
   Wrench,
+  createLucideIcon,
   type LucideIcon,
 } from 'lucide-react';
+
+const SplitIcon = createLucideIcon('SplitArrows', [
+  ['path', { d: 'M10 21V12Q10 9 7 9H3', key: 'split-left' }],
+  ['path', { d: 'M6 6 3 9l3 3', key: 'split-left-head' }],
+  ['path', { d: 'M14 21V12Q14 9 17 9H21', key: 'split-right' }],
+  ['path', { d: 'M18 6l3 3-3 3', key: 'split-right-head' }],
+]);
 
 const ICONS: Record<string, LucideIcon> = {
   receipt: Receipt,
@@ -63,10 +71,11 @@ const ICONS: Record<string, LucideIcon> = {
   dumbbell: Dumbbell,
   'book-open': BookOpen,
   fuel: Fuel,
+  split: SplitIcon,
 };
 
 export const CATEGORY_ICONS = ICONS;
-export const ICON_CHOICES = Object.keys(ICONS);
+export const ICON_CHOICES = Object.keys(ICONS).filter((k) => k !== 'gamepad-2');
 
 export function CategoryIcon({
   icon,

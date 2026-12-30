@@ -759,6 +759,8 @@ export async function putSplits(id: string, splits: unknown) {
       (rec.userEdited as string[] | undefined) ?? [],
     );
     userEdited.add('splits');
+    userEdited.add('categoryId');
+    rec.categoryId = 'uncategorized';
     delete rec.splits;
     rec.userEdited = [...userEdited];
     rec.updatedAt = now();
@@ -776,6 +778,9 @@ export async function putSplits(id: string, splits: unknown) {
   for (const s of splits as Record<string, unknown>[]) {
     const categoryId = String(s?.categoryId ?? '');
     const amount = Math.round(Number(s?.amount));
+    if (categoryId === 'split') {
+      throw new TxnError('Cannot split into the Split category');
+    }
     if (!validCategories.has(categoryId)) {
       throw new TxnError('Unknown split category');
     }
@@ -794,6 +799,8 @@ export async function putSplits(id: string, splits: unknown) {
     (rec.userEdited as string[] | undefined) ?? [],
   );
   userEdited.add('splits');
+  userEdited.add('categoryId');
+  rec.categoryId = 'split';
   rec.splits = parts;
   rec.userEdited = [...userEdited];
   rec.updatedAt = now();
