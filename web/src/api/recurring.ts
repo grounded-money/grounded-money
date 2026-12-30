@@ -5,6 +5,7 @@ export type RecFrequency =
   | 'biweekly'
   | 'semimonthly'
   | 'monthly'
+  | 'bimonthly'
   | 'biannual'
   | 'yearly'
   | 'unknown';

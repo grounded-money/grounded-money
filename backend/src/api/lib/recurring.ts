@@ -21,6 +21,7 @@ export type RecFrequency =
   | 'biweekly'
   | 'semimonthly'
   | 'monthly'
+  | 'bimonthly'
   | 'biannual'
   | 'yearly'
   | 'unknown';
@@ -38,6 +39,7 @@ const FREQ_MAP: Record<string, RecFrequency> = {
   BIWEEKLY: 'biweekly',
   SEMI_MONTHLY: 'semimonthly',
   MONTHLY: 'monthly',
+  BI_MONTHLY: 'bimonthly',
   SEMI_ANNUALLY: 'biannual',
   ANNUALLY: 'yearly',
 };
@@ -47,6 +49,7 @@ export const REC_FREQUENCIES: RecFrequency[] = [
   'biweekly',
   'semimonthly',
   'monthly',
+  'bimonthly',
   'biannual',
   'yearly',
 ];
@@ -56,6 +59,7 @@ export const FREQ_LABELS: Record<RecFrequency, string> = {
   biweekly: 'Every 2 weeks',
   semimonthly: 'Twice a month',
   monthly: 'Monthly',
+  bimonthly: 'Every 2 months',
   biannual: 'Every 6 months',
   yearly: 'Yearly',
   unknown: 'Recurring',
@@ -105,6 +109,8 @@ export function stepDate(
       return addDays(date, 14);
     case 'semimonthly':
       return addDays(date, 15);
+    case 'bimonthly':
+      return addMonths(date, 2, dom);
     case 'biannual':
       return addMonths(date, 6, dom);
     case 'yearly':
@@ -147,6 +153,8 @@ export function avgDaysFor(freq: RecFrequency, avgDays?: number | null) {
       return 15.25;
     case 'monthly':
       return 30.44;
+    case 'bimonthly':
+      return 60.88;
     case 'biannual':
       return 182.62;
     case 'yearly':
@@ -169,8 +177,10 @@ export function monthlyEquivalent(
       return Math.round((amountCents * 26) / 12);
     case 'semimonthly':
       return amountCents * 2;
-    case 'biannual':
+    case 'bimonthly':
       return Math.round(amountCents / 2);
+    case 'biannual':
+      return Math.round(amountCents / 6);
     case 'yearly':
       return Math.round(amountCents / 12);
     case 'unknown': {
@@ -195,6 +205,8 @@ export function yearlyTotal(
       return amountCents * 26;
     case 'semimonthly':
       return amountCents * 24;
+    case 'bimonthly':
+      return amountCents * 6;
     case 'biannual':
       return amountCents * 2;
     case 'yearly':
@@ -842,6 +854,7 @@ export function inferRecurringFrequency(dates: string[]) {
     { frequency: 'weekly', avg: 7, tol: 2 },
     { frequency: 'biweekly', avg: 14, tol: 3 },
     { frequency: 'monthly', avg: 30.44, tol: 5 },
+    { frequency: 'bimonthly', avg: 60.88, tol: 7 },
     { frequency: 'biannual', avg: 182.62, tol: 18 },
     { frequency: 'yearly', avg: 365.25, tol: 22 },
   ];
