@@ -555,7 +555,7 @@ function SplitEditor({
               border: '1px solid var(--line)',
               borderRadius: 10,
               padding: '10px 12px',
-              fontSize: 15,
+              fontSize: 16,
               minHeight: 44,
             }}
           />
