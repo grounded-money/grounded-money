@@ -5,6 +5,7 @@ Start here. Details live in:
 - [UI_SPEC.md](UI_SPEC.md): screens, visual style, behaviour, UI testing
 - [BACKEND_SPEC.md](BACKEND_SPEC.md): AWS, security, data model, Plaid, calculations, API, backend testing
 - [IMPORT_SPEC.md](IMPORT_SPEC.md): bringing in the Rocket Money CSV export
+- [FUNDS_SPEC.md](FUNDS_SPEC.md): irregular expense funds and bill funding links
 
 If documents disagree, this one wins on scope and order; the others win on detail.
 

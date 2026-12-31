@@ -13,6 +13,13 @@ export interface BudgetRow {
   left: number | null; // cents
 }
 
+export interface FundBillRef {
+  id: string;
+  name: string;
+  nextDate: string;
+  amount: number; // cents
+}
+
 export interface FundRow {
   categoryId: string;
   name: string;
@@ -21,9 +28,13 @@ export interface FundRow {
   saved: number; // cents
   spent: number; // cents
   contributions: number; // cents
-  monthlyContribution: number; // cents
+  monthlyContribution: number; // cents, computed for the viewed month
+  suggestedMonthly: number | null; // cents, manual funds w/ one linked bill
+  mode: 'manual' | 'auto';
   target: number | null; // cents
   fundStart: string | null; // YYYY-MM
+  linkedBills: FundBillRef[];
+  warning: string | null;
 }
 
 export interface BudgetsResponse {
@@ -40,6 +51,8 @@ export interface BudgetsResponse {
     left: number | null;
     income: number | null;
     leftForSavings: number | null;
+    /** Sum of this month's fund contributions — the transfer amount. */
+    setAside: number;
   };
   days: { date: string; cumulative: number }[];
   prevSpentMTD: number;

@@ -10,7 +10,8 @@ import {
   Wallet,
 } from 'lucide-react';
 import { getAccounts } from '../api/plaid';
-import { getTransactions } from '../api/transactions';
+import { createCategory } from '../api/organize';
+import { getCategories, getTransactions } from '../api/transactions';
 import {
   createRecurring,
   getRecurring,
@@ -29,8 +30,9 @@ import {
   shiftDate,
   todayNY,
   txnDayLabel,
+  currentMonthNY,
 } from '../utils/format';
-import type { Account, Transaction } from '../types';
+import type { Account, Category, Transaction } from '../types';
 
 const money = (cents: number | null | undefined) =>
   formatMoney(cents ?? 0, { cents: true });
@@ -229,6 +231,7 @@ export function Bills() {
     | null
   >(null);
   const [paydayEdit, setPaydayEdit] = useState(false);
+  const [notice, setNotice] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -431,6 +434,11 @@ export function Bills() {
       </div>
 
       {error && <ErrorState message={error} />}
+      {notice && (
+        <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>
+          {notice}
+        </p>
+      )}
       {loading && !data && <Loading />}
 
       {data && tab === 'upcoming' && (
@@ -793,8 +801,9 @@ export function Bills() {
         <BillForm
           form={form}
           onClose={() => setForm(null)}
-          onSaved={async () => {
+          onSaved={async (msg) => {
             setForm(null);
+            setNotice(msg ?? '');
             await load();
           }}
         />
@@ -840,6 +849,11 @@ function RecurringRow({
           {bill.estimated ? ' · estimated' : ''}
           {' · next '}
           {txnDayLabel(bill.nextDate)}
+          {bill.fundName
+            ? ` · ${bill.fundName}`
+            : !bill.balancePayment && isFundableFreq(bill)
+              ? ' · not funded'
+              : ''}
           {bill.cardBalance != null &&
             ` · balance ${money(bill.cardBalance)}`}
         </div>
@@ -905,6 +919,7 @@ function BillRow({
         <div className="muted bill-sub">
           {bill.balancePayment ? 'Card payment · ' : ''}
           {overdue ? 'Was due' : relativeLabel(bill.nextDate, today)}
+          {bill.fundName ? ` · ${bill.fundName}` : ''}
           {bill.estimated ? ' · ~estimated' : ''}
         </div>
       </div>
@@ -929,6 +944,19 @@ function isBillTxn(t: Transaction) {
   return t.amount > 0 && t.ignore !== 'everything' && !t.recurringId;
 }
 
+/** Frequencies longer than a month — candidates for irregular-expense funds. */
+function isFundableFreq(b: RecurringBill) {
+  return (
+    b.frequency === 'bimonthly' ||
+    b.frequency === 'quarterly' ||
+    b.frequency === 'biannual' ||
+    b.frequency === 'yearly' ||
+    (b.frequency === 'unknown' && (b.avgDays ?? 0) >= 45)
+  );
+}
+
+const NEW_FUND = '__new__';
+
 function BillForm({
   form,
   onClose,
@@ -938,7 +966,7 @@ function BillForm({
     | { mode: 'new' }
     | { mode: 'edit' | 'dateamount'; bill: RecurringBill };
   onClose: () => void;
-  onSaved: () => Promise<void> | void;
+  onSaved: (msg?: string) => Promise<void> | void;
 }) {
   const existing = form.mode === 'new' ? null : form.bill;
   const [name, setName] = useState(existing?.name ?? '');
@@ -964,8 +992,19 @@ function BillForm({
   const [matchLoading, setMatchLoading] = useState(false);
   const [matchMessage, setMatchMessage] = useState('');
   const [dateAuto, setDateAuto] = useState(true);
+  const [fundId, setFundId] = useState(existing?.fundCategoryId ?? '');
+  const [fundCats, setFundCats] = useState<Category[]>([]);
   const txnSearchGen = useRef(0);
   const showMeta = form.mode !== 'dateamount';
+
+  useEffect(() => {
+    if (form.mode !== 'edit' || existing?.balancePayment) return;
+    getCategories()
+      .then((r) =>
+        setFundCats(r.categories.filter((c) => c.fund === true && !c.hidden)),
+      )
+      .catch(() => setFundCats([]));
+  }, [form.mode, existing?.balancePayment]);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedTxnQuery(txnQuery), 300);
@@ -1094,7 +1133,40 @@ function BillForm({
         }
         if (Number.isFinite(cents) && cents > 0) body.amountCents = cents;
         body.nextDate = date;
-        await updateRecurring(form.bill.id, body);
+
+        let notice: string | undefined;
+        if (
+          form.mode === 'edit' &&
+          !existing?.balancePayment &&
+          fundId !== (existing?.fundCategoryId ?? '')
+        ) {
+          let target: string | null;
+          if (fundId === NEW_FUND) {
+            const cat = await createCategory({
+              name: name.trim() || existing?.name || 'Fund',
+              group: 'bills',
+              icon: 'piggy-bank',
+              color: '#8FA8FF',
+              fund: true,
+              fundMode: 'auto',
+              fundStart: currentMonthNY(),
+            });
+            target = cat.id;
+          } else {
+            target = fundId === '' ? null : fundId;
+          }
+          body.fundCategoryId = target;
+        }
+        const res = await updateRecurring(form.bill.id, body);
+        if (body.fundCategoryId !== undefined) {
+          notice = body.fundCategoryId
+            ? res.categorized
+              ? `Saved to fund — recategorized ${res.categorized} past charge${res.categorized === 1 ? '' : 's'}.`
+              : 'Bill linked to fund.'
+            : 'Bill unlinked from fund.';
+        }
+        await onSaved(notice);
+        return;
       }
       await onSaved();
     } catch (e) {
@@ -1253,6 +1325,29 @@ function BillForm({
               </option>
             ))}
           </select>
+        </div>
+      )}
+      {form.mode === 'edit' && !existing?.balancePayment && (
+        <div className="field">
+          <label htmlFor="bill-fund">Set aside in fund</label>
+          <select
+            id="bill-fund"
+            value={fundId}
+            onChange={(e) => setFundId(e.target.value)}
+          >
+            <option value="">Not funded</option>
+            {fundCats.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+                {c.fundMode === 'auto' ? ' (auto)' : ''}
+              </option>
+            ))}
+            <option value={NEW_FUND}>New fund (auto)…</option>
+          </select>
+          <p className="muted" style={{ margin: '4px 0 0', fontSize: 12 }}>
+            Charges for this bill are categorized into the fund and paid from
+            its savings instead of the monthly budget.
+          </p>
         </div>
       )}
       <div className="field">

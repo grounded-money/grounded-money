@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   writeSnapshot: vi.fn(),
   syncItemTransactions: vi.fn(),
   syncItemRecurring: vi.fn(),
+  syncManualFundBillTransactions: vi.fn(),
   runBudgetAlerts: vi.fn(),
   runPriceAlerts: vi.fn(),
   updateItem: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock('./transactions.js', () => ({
 }));
 vi.mock('./recurring.js', () => ({
   syncItemRecurring: mocks.syncItemRecurring,
+  syncManualFundBillTransactions: mocks.syncManualFundBillTransactions,
 }));
 vi.mock('./alerts.js', () => ({
   runBudgetAlerts: mocks.runBudgetAlerts,
@@ -55,6 +57,7 @@ describe('syncAll', () => {
       removed: 0,
     }));
     mocks.syncItemRecurring.mockResolvedValue({ priceChanges: [] });
+    mocks.syncManualFundBillTransactions.mockResolvedValue({ categorized: 0 });
     mocks.runBudgetAlerts.mockResolvedValue(undefined);
     mocks.runPriceAlerts.mockResolvedValue(undefined);
   });

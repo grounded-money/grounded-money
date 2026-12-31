@@ -8,6 +8,8 @@ export interface Category {
   color: string;
   /** Irregular-expense fund: monthly contribution accrues into `saved`. */
   fund?: boolean;
+  /** 'manual' = fixed monthly; 'auto' = derived from the linked bill. */
+  fundMode?: 'manual' | 'auto';
   /** Fund target and monthly contribution, integer cents. */
   fundTarget?: number | null;
   fundMonthly?: number | null;
@@ -113,7 +115,13 @@ export function isSeedCategory(id: string) {
   return SEED_CATEGORIES.some((c) => c.id === id);
 }
 
-const FUND_KEYS = ['fund', 'fundTarget', 'fundMonthly', 'fundStart'] as const;
+const FUND_KEYS = [
+  'fund',
+  'fundMode',
+  'fundTarget',
+  'fundMonthly',
+  'fundStart',
+] as const;
 
 function fundFields(v: unknown): Partial<Category> {
   const o = v as Record<string, unknown> | undefined;
@@ -143,6 +151,13 @@ export function checkFundFields(body: Record<string, unknown>) {
   }
   if (body.fundMonthly !== undefined) {
     out.fundMonthly = cents(body.fundMonthly, 'fundMonthly');
+  }
+  if (body.fundMode !== undefined) {
+    const v = String(body.fundMode);
+    if (v !== 'manual' && v !== 'auto') {
+      throw new CategoryError('fundMode must be manual or auto');
+    }
+    out.fundMode = v;
   }
   if (body.fundStart !== undefined) {
     if (body.fundStart === null || body.fundStart === '') {
@@ -247,9 +262,22 @@ export async function updateCategory(id: string, body: Record<string, unknown>) 
   Object.assign(updates, checkFundFields(body));
   // Turning a fund off clears its fund fields.
   if (updates.fund === false) {
+    updates.fundMode = 'manual';
     updates.fundTarget = null;
     updates.fundMonthly = null;
     updates.fundStart = null;
+  }
+  // Auto funds derive their contribution from a single linked bill.
+  if (updates.fundMode === 'auto') {
+    const recs = await queryAll('RECUR');
+    const linked = recs.filter(
+      (r) => r.fundCategoryId === id && r.dismissed !== true,
+    );
+    if (linked.length > 1) {
+      throw new CategoryError(
+        'Auto funds can link to only one bill — unlink bills first',
+      );
+    }
   }
 
   if (custom) {
@@ -314,6 +342,14 @@ export async function deleteCategory(id: string, reassignTo: string) {
       );
     }
     moved++;
+  }
+  // Bills pointing at this fund must not dangle.
+  const recs = await queryAll('RECUR');
+  for (const r of recs) {
+    if (r.fundCategoryId !== id) continue;
+    const rest = { ...(r as Record<string, unknown>) };
+    delete rest.fundCategoryId;
+    await putItem(rest);
   }
   if (custom) {
     await deleteItem('CAT', id);

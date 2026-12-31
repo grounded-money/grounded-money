@@ -7,6 +7,7 @@ export function createCategory(body: {
   icon?: string;
   color?: string;
   fund?: boolean;
+  fundMode?: 'manual' | 'auto';
   fundTarget?: number | null; // cents
   fundMonthly?: number | null; // cents
   fundStart?: string | null; // YYYY-MM
@@ -24,6 +25,7 @@ export function updateCategory(
     color?: string;
     group?: string;
     fund?: boolean;
+    fundMode?: 'manual' | 'auto';
     fundTarget?: number | null;
     fundMonthly?: number | null;
     fundStart?: string | null;

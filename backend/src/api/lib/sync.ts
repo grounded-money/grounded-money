@@ -7,7 +7,10 @@ import {
   writeSnapshot,
 } from './plaiddata.js';
 import { syncItemTransactions, type SyncItemResult } from './transactions.js';
-import { syncItemRecurring } from './recurring.js';
+import {
+  syncItemRecurring,
+  syncManualFundBillTransactions,
+} from './recurring.js';
 import { runBudgetAlerts, runPriceAlerts, type PriceChange } from './alerts.js';
 import { updateItem } from './db.js';
 
@@ -140,6 +143,12 @@ export async function syncAll(
     .map((s) => s.result)
     .filter((r): r is SyncItemResult => r !== undefined);
   const priceChanges = settled.flatMap((s) => s.priceChanges);
+
+  // Manual recurring bills linked to funds get their charges matched by
+  // name/amount — Plaid bills are categorized in the recurring stamp loop.
+  await syncManualFundBillTransactions().catch((e) => {
+    console.error(`[sync] manual fund bills failed: ${e}`);
+  });
 
   await writeSnapshot();
   // Alerts never fail a sync; each dedupes via SENT records.

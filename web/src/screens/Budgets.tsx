@@ -6,6 +6,7 @@ import {
   type BudgetsResponse,
   type FundRow,
 } from '../api/budgets';
+import { getRecurring, type RecurringResponse } from '../api/recurring';
 import { createCategory, updateCategory } from '../api/organize';
 import { getCategories, getTransactions } from '../api/transactions';
 import { Sheet } from '../components/Sheet';
@@ -19,6 +20,7 @@ import {
   monthLabel,
   shiftMonth,
   currentMonthNY,
+  txnDayLabel,
 } from '../utils/format';
 
 export function Budgets({ onBack }: { onBack?: () => void }) {
@@ -30,10 +32,16 @@ export function Budgets({ onBack }: { onBack?: () => void }) {
     row: BudgetsResponse['categories'][number];
   } | null>(null);
   const [fundEditor, setFundEditor] = useState<FundRow | 'new' | null>(null);
+  const [recurring, setRecurring] = useState<RecurringResponse | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setData(await getBudgets(month));
+      const [b, r] = await Promise.all([
+        getBudgets(month),
+        getRecurring().catch(() => null),
+      ]);
+      setData(b);
+      setRecurring(r);
       setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : "Can't load budgets");
@@ -48,6 +56,18 @@ export function Budgets({ onBack }: { onBack?: () => void }) {
   const isCurrent = month === currentMonthNY();
   const totals = data?.totals;
   const over = totals?.left != null && totals.left < 0;
+
+  // Recurring bills longer than a month that aren't linked to a fund yet.
+  const unfundedBills = (recurring?.bills ?? []).filter(
+    (b) =>
+      !b.fundCategoryId &&
+      !b.balancePayment &&
+      (b.frequency === 'bimonthly' ||
+        b.frequency === 'quarterly' ||
+        b.frequency === 'biannual' ||
+        b.frequency === 'yearly' ||
+        (b.frequency === 'unknown' && (b.avgDays ?? 0) >= 45)),
+  );
 
   return (
     <section aria-label="Budgets">
@@ -188,6 +208,59 @@ export function Budgets({ onBack }: { onBack?: () => void }) {
             )}
           </div>
 
+          {(totals.setAside > 0 ||
+            (data.funds ?? []).length > 0 ||
+            unfundedBills.length > 0) && (
+            <div className="card" style={{ marginBottom: 12 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'baseline',
+                  gap: 8,
+                }}
+              >
+                <span style={{ fontWeight: 600 }}>Set aside this month</span>
+                <span style={{ fontSize: 22, fontWeight: 700 }}>
+                  {formatMoney(totals.setAside, { cents: true })}
+                </span>
+              </div>
+              <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>
+                {totals.setAside > 0
+                  ? `Transfer this to savings — it covers ${data.funds.length} fund${data.funds.length === 1 ? '' : 's'}.`
+                  : 'Nothing to set aside this month.'}
+              </p>
+              {unfundedBills.length > 0 && (
+                <div style={{ marginTop: 10 }}>
+                  <p className="muted" style={{ margin: '0 0 4px', fontSize: 13 }}>
+                    {unfundedBills.length} bill
+                    {unfundedBills.length === 1 ? '' : 's'} over a month{' '}
+                    {unfundedBills.length === 1 ? "isn't" : "aren't"} funded
+                    yet — link them from Bills.
+                  </p>
+                  {unfundedBills.slice(0, 5).map((b) => (
+                    <div
+                      key={b.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        fontSize: 13,
+                        padding: '3px 0',
+                      }}
+                    >
+                      <span style={{ minWidth: 0 }}>{b.name}</span>
+                      <span className="muted">
+                        {formatMoney(b.amount, { cents: true })} ·{' '}
+                        {txnDayLabel(b.nextDate)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="card" style={{ padding: '4px 16px' }}>
             {data.categories.map((c) => (
               <BudgetRowItem
@@ -265,6 +338,12 @@ export function Budgets({ onBack }: { onBack?: () => void }) {
   );
 }
 
+const FUND_WARNINGS: Record<string, string> = {
+  'no-bill': 'Auto fund — link a bill from Bills to start saving',
+  'no-amount': 'Linked bill has no amount yet',
+  'multi-bill': 'Auto funds support one bill — switch to manual',
+};
+
 function FundRowItem({ fund, onClick }: { fund: FundRow; onClick: () => void }) {
   const pct =
     fund.target != null && fund.target > 0
@@ -288,10 +367,24 @@ function FundRowItem({ fund, onClick }: { fund: FundRow; onClick: () => void }) 
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: 'block', fontSize: 15 }}>{fund.name}</span>
         <span className="muted" style={{ fontSize: 12 }}>
+          {fund.mode === 'auto' ? 'Auto · ' : ''}
           {formatMoney(fund.monthlyContribution, { cents: true })} a month
           {fund.target != null &&
-            ` · target ${formatMoney(fund.target, { cents: true })}`}
+            ` · ${fund.mode === 'auto' ? 'bill' : 'target'} ${formatMoney(fund.target, { cents: true })}`}
         </span>
+        {fund.linkedBills.length > 0 && (
+          <span className="muted" style={{ display: 'block', fontSize: 12 }}>
+            {fund.linkedBills.map((b) => b.name).join(', ')}
+          </span>
+        )}
+        {fund.warning && (
+          <span
+            className="muted"
+            style={{ display: 'block', fontSize: 12, color: 'var(--warn)' }}
+          >
+            {FUND_WARNINGS[fund.warning] ?? fund.warning}
+          </span>
+        )}
         {pct != null && (
           <span
             style={{
@@ -315,7 +408,13 @@ function FundRowItem({ fund, onClick }: { fund: FundRow; onClick: () => void }) 
           </span>
         )}
       </span>
-      <span style={{ fontWeight: 600, fontSize: 14 }}>
+      <span
+        style={{
+          fontWeight: 600,
+          fontSize: 14,
+          color: fund.saved < 0 ? 'var(--warn)' : undefined,
+        }}
+      >
         {formatMoney(fund.saved, { cents: true })} saved
       </span>
     </button>
@@ -336,6 +435,7 @@ function FundEditor({
   onSaved: () => void;
 }) {
   const [name, setName] = useState(fund?.name ?? '');
+  const [mode, setMode] = useState<'manual' | 'auto'>(fund?.mode ?? 'manual');
   const [monthly, setMonthly] = useState(
     fund ? (fund.monthlyContribution / 100).toFixed(2) : '',
   );
@@ -369,6 +469,7 @@ function FundEditor({
       if (fund) {
         await updateCategory(fund.categoryId, {
           name: name.trim(),
+          fundMode: mode,
           fundMonthly,
           fundTarget,
           fundStart: start || null,
@@ -380,6 +481,7 @@ function FundEditor({
           icon: 'piggy-bank',
           color: '#8FA8FF',
           fund: true,
+          fundMode: mode,
           fundMonthly,
           fundTarget,
           fundStart: start || null,
@@ -417,25 +519,76 @@ function FundEditor({
         />
       </div>
       <div className="field">
-        <label htmlFor="fund-monthly">Monthly contribution ($)</label>
-        <input
-          id="fund-monthly"
-          inputMode="decimal"
-          value={monthly}
-          onChange={(e) => setMonthly(e.target.value)}
-          placeholder="50.00"
-        />
+        <label>Contribution</label>
+        <div className="segmented" role="tablist" aria-label="Contribution mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'manual'}
+            className={mode === 'manual' ? 'active' : ''}
+            onClick={() => setMode('manual')}
+          >
+            Manual
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'auto'}
+            className={mode === 'auto' ? 'active' : ''}
+            onClick={() => setMode('auto')}
+          >
+            Auto from bill
+          </button>
+        </div>
       </div>
-      <div className="field">
-        <label htmlFor="fund-target">Target amount ($, optional)</label>
-        <input
-          id="fund-target"
-          inputMode="decimal"
-          value={target}
-          onChange={(e) => setTarget(e.target.value)}
-          placeholder="600.00"
-        />
-      </div>
+      {mode === 'manual' ? (
+        <>
+          <div className="field">
+            <label htmlFor="fund-monthly">Monthly contribution ($)</label>
+            <input
+              id="fund-monthly"
+              inputMode="decimal"
+              value={monthly}
+              onChange={(e) => setMonthly(e.target.value)}
+              placeholder="50.00"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="fund-target">Target amount ($, optional)</label>
+            <input
+              id="fund-target"
+              inputMode="decimal"
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+              placeholder="600.00"
+            />
+          </div>
+        </>
+      ) : (
+        <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>
+          {fund?.linkedBills?.length
+            ? `Each month saves what's needed to cover ${fund.linkedBills[0].name} by its next due date${fund.linkedBills.length > 1 ? ` (+${fund.linkedBills.length - 1} more)` : ''}. This month: ${formatMoney(fund.monthlyContribution, { cents: true })}.`
+            : 'Link a bill from the Bills tab and this fund will save exactly what\u2019s needed each month.'}
+        </p>
+      )}
+      {mode === 'manual' && fund?.suggestedMonthly != null && (
+        <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>
+          Needed for {fund.linkedBills[0]?.name ?? 'the linked bill'}:{' '}
+          {formatMoney(fund.suggestedMonthly, { cents: true })}/mo to be ready
+          by {txnDayLabel(fund.linkedBills[0]?.nextDate ?? '')}.
+        </p>
+      )}
+      {fund?.linkedBills && fund.linkedBills.length > 0 && (
+        <div className="field">
+          <label>Linked bills</label>
+          {fund.linkedBills.map((b) => (
+            <p key={b.id} className="muted" style={{ fontSize: 13, margin: '2px 0' }}>
+              {b.name} · {formatMoney(b.amount, { cents: true })} · next{' '}
+              {txnDayLabel(b.nextDate)} — unlink from the bill in Bills
+            </p>
+          ))}
+        </div>
+      )}
       <div className="field">
         <label htmlFor="fund-start">Saving since (month)</label>
         <input

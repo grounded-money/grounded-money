@@ -29,6 +29,8 @@ export interface RecurringBill {
   balancePayment?: boolean;
   cardName?: string | null;
   cardBalance?: number | null; // cents
+  fundCategoryId?: string | null;
+  fundName?: string | null;
 }
 
 export interface RecurringMatchTransaction {
@@ -115,12 +117,16 @@ export function updateRecurring(
     frequency?: RecFrequency;
     nextDate?: string;
     dismissed?: boolean;
+    fundCategoryId?: string | null;
   },
 ) {
-  return api<{ ok: boolean }>(`/recurring/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    body,
-  });
+  return api<{ ok: boolean; categorized?: number }>(
+    `/recurring/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body,
+    },
+  );
 }
 
 export function getSettings() {

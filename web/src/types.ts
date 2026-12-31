@@ -77,6 +77,7 @@ export interface Category {
   color: string;
   hidden?: boolean;
   fund?: boolean;
+  fundMode?: 'manual' | 'auto';
   alertsMuted?: boolean;
   fundTarget?: number | null; // cents
   fundMonthly?: number | null; // cents

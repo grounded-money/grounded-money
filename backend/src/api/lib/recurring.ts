@@ -147,6 +147,40 @@ export function rollForward(
   return d;
 }
 
+/** Step one interval backward (negative deltas; addMonths/addDays support them). */
+export function prevStepDate(
+  date: string,
+  freq: RecFrequency,
+  avgDays?: number | null,
+  anchorDay?: number | null,
+): string {
+  const dt = parseDate(date);
+  const dom = anchorDay ?? dt.getUTCDate();
+  switch (freq) {
+    case 'weekly':
+      return addDays(date, -7);
+    case 'biweekly':
+      return addDays(date, -14);
+    case 'semimonthly':
+      return addDays(date, -15);
+    case 'bimonthly':
+      return addMonths(date, -2, dom);
+    case 'quarterly':
+      return addMonths(date, -3, dom);
+    case 'biannual':
+      return addMonths(date, -6, dom);
+    case 'yearly':
+      return addMonths(date, -12, dom);
+    case 'monthly':
+      return addMonths(date, -1, dom);
+    case 'unknown':
+    default: {
+      const days = avgDays && avgDays > 0 ? Math.round(avgDays) : 30;
+      return addDays(date, -days);
+    }
+  }
+}
+
 /** Average days between charges, for display and unknown-frequency stepping. */
 export function avgDaysFor(freq: RecFrequency, avgDays?: number | null) {
   if (avgDays && avgDays > 0) return avgDays;
@@ -452,6 +486,10 @@ export async function syncItemRecurring(
           estimated: !s.predicted_next_date,
           active,
           dismissed: existing?.dismissed === true,
+          fundCategoryId:
+            typeof existing?.fundCategoryId === 'string'
+              ? existing.fundCategoryId
+              : null,
           source: 'plaid',
           userEdited: [...userEdited],
           lastAmount: lastAmount ?? null,
@@ -465,15 +503,37 @@ export async function syncItemRecurring(
         });
 
         // Tag recent transactions with this stream so rows can show the
-        // recurring marker. Bounded to the newest few ids per stream.
+        // recurring marker. Bounded to the newest few ids per stream. When
+        // the bill is linked to a fund, also categorize the charge into it —
+        // user edits and splits always win.
+        const fundCatId =
+          typeof existing?.fundCategoryId === 'string'
+            ? existing.fundCategoryId
+            : null;
         for (const tid of (s.transaction_ids ?? []).slice(-6)) {
           const ptr = await getItem(`TID#${tid}`, '-');
           if (!ptr?.month || !ptr?.date) continue;
           const pk = `TXN#${ptr.month}`;
           const sk = txnSK(ptr.date as string, tid);
           const txn = await getItem(pk, sk);
-          if (txn && txn.recurringId !== id) {
-            await updateItem(pk, sk, { recurringId: id });
+          if (!txn) continue;
+          const updates: Record<string, unknown> = {};
+          if (txn.recurringId !== id) updates.recurringId = id;
+          const edited = new Set<string>(
+            (txn.userEdited as string[] | undefined) ?? [],
+          );
+          const hasSplits =
+            Array.isArray(txn.splits) && (txn.splits as unknown[]).length > 0;
+          if (
+            fundCatId &&
+            !hasSplits &&
+            !edited.has('categoryId') &&
+            txn.categoryId !== fundCatId
+          ) {
+            updates.categoryId = fundCatId;
+          }
+          if (Object.keys(updates).length > 0) {
+            await updateItem(pk, sk, { ...updates, updatedAt: new Date().toISOString() });
           }
         }
       })(),
@@ -519,6 +579,9 @@ export interface RecurringBill {
   balancePayment?: boolean;
   cardName?: string | null;
   cardBalance?: number | null; // cents
+  /** Irregular-expense fund this bill draws from, if linked. */
+  fundCategoryId?: string | null;
+  fundName?: string | null;
 }
 
 export interface PaydayInfo {
@@ -546,6 +609,7 @@ interface RecRecord {
   previousAmount?: number | null;
   anchorDay?: number | null;
   balancePayment?: boolean;
+  fundCategoryId?: string | null;
 }
 
 interface CreditAccount {
@@ -601,6 +665,8 @@ function toRecurringBill(r: RecRecord, amount: number): RecurringBill {
     yearlyAmount: yearlyTotal(amount, freq, avgDays),
     priceChange: priceIncrease(r.previousAmount, r.lastAmount),
     balancePayment: r.balancePayment === true,
+    fundCategoryId:
+      typeof r.fundCategoryId === 'string' ? r.fundCategoryId : null,
   };
 }
 
@@ -626,12 +692,16 @@ function nextDateForDay(day: number, floor: string): string {
 
 export async function listRecurring() {
   const today = todayNY();
-  const [records, items, paydayDay, acctRows] = await Promise.all([
+  const [records, items, paydayDay, acctRows, cats] = await Promise.all([
     queryAll(PLAID_PK),
     listItems(),
     paydayDaySetting(),
     queryAll('ACCT'),
+    listCategories(),
   ]);
+  const fundNames = new Map(
+    (cats as { id: string; name: string }[]).map((c) => [c.id, c.name] as const),
+  );
   const unlinked = new Set(
     items.filter((i) => i.status === 'unlinked').map((i) => i.SK as string),
   );
@@ -692,7 +762,12 @@ export async function listRecurring() {
         cardBalance: card?.balanceCents ?? null,
       });
     } else {
-      bills.push(toRecurringBill(r, r.amount ?? 0));
+      bills.push({
+        ...toRecurringBill(r, r.amount ?? 0),
+        fundName: r.fundCategoryId
+          ? (fundNames.get(r.fundCategoryId as string) ?? null)
+          : null,
+      });
     }
   }
   bills.sort((a, b) => a.nextDate.localeCompare(b.nextDate));
@@ -1023,6 +1098,7 @@ export async function createRecurring(body: Record<string, unknown>) {
     estimated: false,
     active: true,
     dismissed: false,
+    fundCategoryId: null,
     source: 'manual',
     userEdited: [],
     ...(transactionId
@@ -1041,6 +1117,83 @@ export async function createRecurring(body: Record<string, unknown>) {
 }
 
 const EDITABLE_REC = ['name', 'amount', 'frequency', 'nextDate'] as const;
+
+// ---------- fund links ----------
+
+/**
+ * Transactions that belong to a bill: stamped recurringId matches plus
+ * name/amount similarity (covers history the stamp loop never reached and
+ * manual bills, which get no stamps). User-edited categories and splits
+ * always win.
+ */
+async function categorizeBillTransactions(
+  bill: Record<string, unknown>,
+  categoryId: string,
+  rows?: Record<string, unknown>[],
+) {
+  const txnRows = rows ?? (await allTxnRows());
+  const selected = {
+    id:
+      typeof bill.sourceTransactionId === 'string'
+        ? bill.sourceTransactionId
+        : `bill:${String(bill.id)}`,
+    amount: typeof bill.amount === 'number' ? bill.amount : 0,
+    customName: null,
+    merchantName:
+      (bill.merchantName as string | null) ?? (bill.name as string) ?? null,
+    name: (bill.name as string) ?? null,
+    description: null,
+  };
+  const billId = String(bill.id);
+  let categorized = 0;
+  for (const row of txnRows) {
+    if (typeof row.PK !== 'string' || !row.PK.startsWith('TXN#')) continue;
+    const edited = new Set<string>(
+      (row.userEdited as string[] | undefined) ?? [],
+    );
+    if (edited.has('categoryId')) continue;
+    if (Array.isArray(row.splits) && (row.splits as unknown[]).length > 0) {
+      continue;
+    }
+    if (row.categoryId === categoryId) continue;
+    const hit =
+      row.recurringId === billId || isTxnMatch(selected, row);
+    if (!hit) continue;
+    await updateItem(row.PK, row.SK as string, {
+      categoryId,
+      updatedAt: new Date().toISOString(),
+    });
+    categorized++;
+  }
+  return categorized;
+}
+
+/**
+ * Manual bills get no Plaid recurring stamps, so the daily sync re-matches
+ * their charges by name/amount. Plaid bills are handled in the stamp loop.
+ */
+export async function syncManualFundBillTransactions() {
+  const records = (await queryAll(PLAID_PK)) as Record<string, unknown>[];
+  const bills = records.filter(
+    (r) =>
+      r.source === 'manual' &&
+      typeof r.fundCategoryId === 'string' &&
+      r.fundCategoryId &&
+      r.active !== false &&
+      r.dismissed !== true,
+  );
+  if (bills.length === 0) return { categorized: 0 };
+  const rows = await allTxnRows();
+  let categorized = 0;
+  for (const b of bills) {
+    categorized += await categorizeBillTransactions(
+      b,
+      b.fundCategoryId as string,
+      rows,
+    );
+  }
+  return { categorized };
+}
 
 export async function updateRecurring(id: string, body: Record<string, unknown>) {
   const rec = (await getItem(PLAID_PK, id)) as Record<string, unknown> | undefined;
@@ -1095,10 +1248,45 @@ export async function updateRecurring(id: string, body: Record<string, unknown>)
     userEdited.add('nextDate');
   }
 
+  let categorized: number | undefined;
+  if (body.fundCategoryId !== undefined) {
+    if (body.fundCategoryId === null || body.fundCategoryId === '') {
+      rec.fundCategoryId = null;
+    } else {
+      const catId = String(body.fundCategoryId);
+      const cats = await listCategories();
+      const cat = (cats as { id: string; fund?: boolean; fundMode?: string }[]).find(
+        (c) => c.id === catId,
+      );
+      if (!cat || cat.fund !== true) {
+        throw new RecError('Choose an irregular expense fund');
+      }
+      if (cat.fundMode === 'auto') {
+        const others = (await queryAll(PLAID_PK)) as Record<
+          string,
+          unknown
+        >[];
+        const clash = others.some(
+          (r) =>
+            r.id !== id &&
+            r.fundCategoryId === catId &&
+            r.dismissed !== true,
+        );
+        if (clash) {
+          throw new RecError(
+            'That fund already has a linked bill — auto funds support one bill',
+          );
+        }
+      }
+      rec.fundCategoryId = catId;
+      categorized = await categorizeBillTransactions(rec, catId);
+    }
+  }
+
   rec.userEdited = [...userEdited];
   rec.updatedAt = new Date().toISOString();
   await putItem(rec);
-  return { ok: true };
+  return { ok: true, ...(categorized !== undefined ? { categorized } : {}) };
 }
 
 // ---------- settings (payday override) ----------
