@@ -92,6 +92,7 @@ function CategoriesTab() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
   const [deleting, setDeleting] = useState<Category | null>(null);
+  const [showHidden, setShowHidden] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -107,11 +108,22 @@ function CategoriesTab() {
     load();
   }, [load]);
 
-  const sorted = [...categories].sort((a, b) => a.name.localeCompare(b.name));
+  const sorted = [...categories]
+    .filter((c) => showHidden || !c.hidden)
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <div>
       {error && <ErrorState message={error} />}
+      <label className="switch-row" style={{ marginBottom: 8 }}>
+        <span>Show hidden categories</span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={showHidden}
+          onChange={(e) => setShowHidden(e.target.checked)}
+        />
+      </label>
       <div className="card" style={{ padding: '4px 16px', marginBottom: 12 }}>
         {sorted.map((c, index) => (
           <CategoryRow
