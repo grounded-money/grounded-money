@@ -33,6 +33,7 @@ export function Alerts({ onBack }: { onBack?: () => void }) {
   const [saving, setSaving] = useState(false);
   const [digestMsg, setDigestMsg] = useState('');
   const [digestBusy, setDigestBusy] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
 
   useEffect(() => {
     getSettings()
@@ -107,8 +108,19 @@ export function Alerts({ onBack }: { onBack?: () => void }) {
   // Only bills/spending categories can have budget alerts; funds and
   // income/excluded groups never appear in budget rows.
   const alertableCats = cats
-    .filter((c) => (c.group === 'bills' || c.group === 'spending') && !c.fund)
+    .filter(
+      (c) =>
+        (c.group === 'bills' || c.group === 'spending') &&
+        !c.fund &&
+        (showHidden || !c.hidden),
+    )
     .sort((a, b) => a.name.localeCompare(b.name));
+  const hasHidden = cats.some(
+    (c) =>
+      (c.group === 'bills' || c.group === 'spending') &&
+      !c.fund &&
+      c.hidden,
+  );
 
   const sendDigest = async () => {
     setDigestBusy(true);
@@ -178,6 +190,17 @@ export function Alerts({ onBack }: { onBack?: () => void }) {
             Uncheck a category to skip its "warn at" alert. Over-budget alerts
             always send.
           </p>
+          {hasHidden && (
+            <label className="switch-row" style={{ marginBottom: 4 }}>
+              <span>Show hidden categories</span>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={showHidden}
+                onChange={(e) => setShowHidden(e.target.checked)}
+              />
+            </label>
+          )}
           {alertableCats.map((c) => (
             <label
               key={c.id}
