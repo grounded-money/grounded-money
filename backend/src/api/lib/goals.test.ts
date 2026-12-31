@@ -99,4 +99,41 @@ describe('savedForGoal', () => {
       ),
     ).toBe(0);
   });
+
+  it('sums multiple linked accounts plus the manual amount', () => {
+    const multi = new Map([
+      ['acct-1', { SK: 'acct-1', current: 1000 }],
+      ['acct-2', { SK: 'acct-2', current: 250.5 }],
+      ['manual-9', { SK: 'manual-9', current: 40 }],
+    ]);
+    expect(
+      savedForGoal(
+        {
+          savedSource: 'account',
+          savedAmount: 1234,
+          accountId: 'acct-1',
+          accountIds: ['acct-1', 'acct-2', 'manual-9', 'acct-1'],
+        },
+        multi,
+      ),
+    ).toBe(1234 + 100000 + 25050 + 4000);
+  });
+
+  it('accountIds takes precedence over legacy accountId', () => {
+    const multi = new Map([
+      ['acct-1', { SK: 'acct-1', current: 1000 }],
+      ['acct-2', { SK: 'acct-2', current: 10 }],
+    ]);
+    expect(
+      savedForGoal(
+        {
+          savedSource: 'account',
+          savedAmount: 0,
+          accountId: 'acct-1',
+          accountIds: ['acct-2'],
+        },
+        multi,
+      ),
+    ).toBe(1000);
+  });
 });

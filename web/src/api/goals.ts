@@ -8,9 +8,11 @@ export interface Goal {
   startDate: string; // YYYY-MM-DD
   targetDate: string; // YYYY-MM-DD
   savedSource: 'manual' | 'account';
-  savedAmount: number | null; // cents
-  accountId: string | null;
-  accountName: string | null;
+  savedAmount: number | null; // cents, manual portion
+  accountIds: string[];
+  accountId: string | null; // legacy: first of accountIds
+  accountName: string | null; // legacy: first of accountNames
+  accountNames: string[];
   color: string | null;
   saved: number; // cents
   toGo: number;
@@ -29,10 +31,13 @@ export interface GoalBody {
   target?: number;
   startDate?: string;
   targetDate?: string;
-  savedSource?: 'manual' | 'account';
-  /** Dollars already saved (manual source). */
+  /** Dollars already saved by hand (added to linked account balances). */
   savedAmount?: number;
+  /** ACCT ids whose full balance counts toward saved. */
+  accountIds?: string[];
+  /** Legacy single-account field — prefer accountIds. */
   accountId?: string | null;
+  savedSource?: 'manual' | 'account';
   color?: string | null;
 }
 

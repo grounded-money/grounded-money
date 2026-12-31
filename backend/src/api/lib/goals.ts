@@ -26,8 +26,11 @@ export interface GoalRecord {
   startDate: string; // YYYY-MM-DD
   targetDate: string; // YYYY-MM-DD
   savedSource: SavedSource;
-  savedAmount: number | null; // cents, manual source only
-  accountId: string | null; // ACCT SK, account source only
+  /** Manual portion of saved, integer cents (0 when fully account-tracked). */
+  savedAmount: number | null;
+  /** ACCT SKs whose full balance counts toward saved. */
+  accountIds?: string[];
+  accountId: string | null; // legacy mirror of accountIds[0]
   color: string | null;
   createdAt: string;
   updatedAt: string;
@@ -123,19 +126,40 @@ async function accountMap() {
   return map;
 }
 
+/** Linked account ids, tolerating legacy records with only `accountId`. */
+export function accountIdsOf(g: {
+  accountIds?: unknown;
+  accountId?: unknown;
+}): string[] {
+  const raw = Array.isArray(g.accountIds)
+    ? g.accountIds
+    : typeof g.accountId === 'string' && g.accountId
+      ? [g.accountId]
+      : [];
+  return [...new Set(raw.filter((x): x is string => typeof x === 'string'))];
+}
+
+/** An account can fund a goal if it's visible and not a debt. */
+function isLinkableAccount(rec: Record<string, unknown>) {
+  if (rec.hidden === true) return false;
+  if (rec.manualKind === 'debt') return false;
+  return rec.type !== 'credit' && rec.type !== 'loan';
+}
+
 /** Saved cents for one goal given the account table. */
 export function savedForGoal(
-  g: Pick<GoalRecord, 'savedSource' | 'savedAmount' | 'accountId'>,
+  g: Pick<GoalRecord, 'savedSource' | 'savedAmount' | 'accountId' | 'accountIds'>,
   accounts: Map<string, Record<string, unknown>>,
 ) {
-  if (g.savedSource === 'account' && g.accountId) {
-    const a = accounts.get(g.accountId);
+  let saved = g.savedAmount ?? 0;
+  for (const id of accountIdsOf(g)) {
+    const a = accounts.get(id);
     const current = a?.current;
     if (typeof current === 'number' && Number.isFinite(current)) {
-      return Math.round(current * 100);
+      saved += Math.round(current * 100);
     }
   }
-  return g.savedAmount ?? 0;
+  return saved;
 }
 
 /** goalId -> saved cents, for the daily snapshot record. */
@@ -199,14 +223,18 @@ function toApi(
   g: GoalRecord,
   saved: number,
   today: string,
-  accountName: string | null,
+  accountNames: string[],
   series: { date: string; saved: number }[],
 ) {
   const math = goalMath(g, saved, today);
-  const { PK: _pk, SK: _sk, ...rest } = g;
+  const { PK: _pk, SK: _sk, accountIds: _a, accountId: _ai, ...rest } = g;
+  const ids = accountIdsOf(g);
   return {
     ...rest,
-    accountName,
+    accountIds: ids,
+    accountId: ids[0] ?? null,
+    accountName: accountNames[0] ?? null,
+    accountNames,
     ...math,
     series,
   };
@@ -217,23 +245,22 @@ export async function listGoals() {
   const goals = await listRecords();
   if (goals.length === 0) return { goals: [] };
 
-  const needsAccounts = goals.some(
-    (g) => g.savedSource === 'account' && g.accountId,
-  );
+  const needsAccounts = goals.some((g) => accountIdsOf(g).length > 0);
   const accounts = needsAccounts ? await accountMap() : new Map<string, Record<string, unknown>>();
   const savedById = new Map(goals.map((g) => [g.id, savedForGoal(g, accounts)]));
   const realSeries = await goalSeries(goals, savedById, today);
 
   return {
     goals: goals.map((g) => {
-      const acct = g.accountId ? accounts.get(g.accountId) : undefined;
-      const accountName =
-        (acct?.nickname as string) ?? (acct?.name as string) ?? null;
+      const accountNames = accountIdsOf(g).map((id) => {
+        const acct = accounts.get(id);
+        return (acct?.nickname as string) ?? (acct?.name as string) ?? id;
+      });
       return toApi(
         g,
         savedById.get(g.id) ?? 0,
         today,
-        accountName,
+        accountNames,
         realSeries.get(g.id) ?? [],
       );
     }),
@@ -285,12 +312,24 @@ function checkColor(v: unknown) {
   }
 }
 
-async function validateAccountId(v: unknown): Promise<string | null> {
-  if (v === undefined || v === null || v === '') return null;
-  const id = String(v);
-  const rec = await getItem('ACCT', id);
-  if (!rec) throw new GoalError('Unknown account');
-  return id;
+/**
+ * Accepts `accountIds` (array) or legacy `accountId` (single). Every id must
+ * be a visible, non-debt account. Returns deduped ids.
+ */
+async function validateAccountIds(v: unknown): Promise<string[]> {
+  const list = Array.isArray(v) ? v : v === undefined || v === null ? [] : [v];
+  const ids: string[] = [];
+  for (const raw of list) {
+    if (raw === undefined || raw === null || raw === '') continue;
+    const id = String(raw);
+    if (ids.includes(id)) continue;
+    const rec = await getItem('ACCT', id);
+    if (!rec || !isLinkableAccount(rec)) {
+      throw new GoalError('Unknown or unlinkable account');
+    }
+    ids.push(id);
+  }
+  return ids;
 }
 
 export async function createGoal(body: Record<string, unknown>) {
@@ -308,10 +347,21 @@ export async function createGoal(body: Record<string, unknown>) {
   if (targetDate < startDate) {
     throw new GoalError('targetDate must be on or after startDate');
   }
-  const savedSource: SavedSource =
-    body.savedSource === 'account' ? 'account' : 'manual';
-  const accountId =
-    savedSource === 'account' ? await validateAccountId(body.accountId) : null;
+  // New model: savedAmount is the manual portion and accountIds lists every
+  // linked account; savedSource/accountId are legacy mirrors.
+  let accountIds: string[];
+  if (body.savedSource === 'account') {
+    accountIds = await validateAccountIds(
+      body.accountIds ?? body.accountId,
+    );
+    if (accountIds.length === 0) {
+      throw new GoalError('accountId is required for account savings');
+    }
+  } else if (body.savedSource === 'manual') {
+    accountIds = [];
+  } else {
+    accountIds = await validateAccountIds(body.accountIds ?? body.accountId);
+  }
   const savedAmount =
     moneyField(body, 'savedAmount', 'savedCents', 'savedAmount') ?? 0;
   checkColor(body.color);
@@ -325,9 +375,10 @@ export async function createGoal(body: Record<string, unknown>) {
     target,
     startDate,
     targetDate,
-    savedSource,
-    savedAmount: savedSource === 'manual' ? savedAmount : null,
-    accountId,
+    savedSource: accountIds.length > 0 ? 'account' : 'manual',
+    savedAmount,
+    accountIds,
+    accountId: accountIds[0] ?? null,
     color: typeof body.color === 'string' ? body.color : null,
     createdAt: now(),
     updatedAt: now(),
@@ -368,24 +419,36 @@ export async function updateGoal(id: string, body: Record<string, unknown>) {
     throw new GoalError('targetDate must be on or after startDate');
   }
 
+  // Account links: `accountIds` (array) wins; legacy `accountId` maps to a
+  // single-element list; `savedSource` keeps its old manual/account meaning.
+  const currentIds = accountIdsOf(g);
+  let nextIds: string[] | null = null;
+  if (body.accountIds !== undefined) {
+    nextIds = await validateAccountIds(body.accountIds);
+  } else if (body.accountId !== undefined) {
+    nextIds = await validateAccountIds(body.accountId);
+    if (body.accountId !== null && body.accountId !== '' && nextIds.length === 0) {
+      throw new GoalError('accountId cannot be empty for account savings');
+    }
+  }
   if (body.savedSource !== undefined) {
     const src = body.savedSource === 'account' ? 'account' : 'manual';
-    updates.savedSource = src;
     if (src === 'manual') {
-      updates.accountId = null;
-      updates.savedAmount = g.savedAmount ?? 0;
+      nextIds = [];
     } else {
-      updates.savedAmount = null;
-      updates.accountId = await validateAccountId(body.accountId ?? g.accountId);
-      if (!updates.accountId) {
+      nextIds = nextIds ?? currentIds;
+      if (nextIds.length === 0) {
+        nextIds = await validateAccountIds(body.accountId ?? g.accountId);
+      }
+      if (nextIds.length === 0) {
         throw new GoalError('accountId is required for account savings');
       }
     }
-  } else if (body.accountId !== undefined && g.savedSource === 'account') {
-    updates.accountId = await validateAccountId(body.accountId);
-    if (!updates.accountId) {
-      throw new GoalError('accountId cannot be empty for account savings');
-    }
+  }
+  if (nextIds !== null) {
+    updates.accountIds = nextIds;
+    updates.accountId = nextIds[0] ?? null;
+    updates.savedSource = nextIds.length > 0 ? 'account' : 'manual';
   }
 
   const savedAmount = moneyField(body, 'savedAmount', 'savedCents', 'savedAmount');

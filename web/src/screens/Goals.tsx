@@ -188,6 +188,12 @@ function FundsSection({
   );
 }
 
+function goalSourceLabel(goal: Goal) {
+  const parts = [...(goal.accountNames ?? [])];
+  if ((goal.savedAmount ?? 0) > 0) parts.push('manual entry');
+  return parts.length > 0 ? `Saved in ${parts.join(' + ')}` : 'Saved manually';
+}
+
 function GoalCard({ goal, onEdit }: { goal: Goal; onEdit: () => void }) {
   const pct = goal.target > 0 ? Math.min(100, (goal.saved / goal.target) * 100) : 0;
   return (
@@ -219,10 +225,7 @@ function GoalCard({ goal, onEdit }: { goal: Goal; onEdit: () => void }) {
             {goal.name}
           </span>
           <span className="muted" style={{ fontSize: 12 }}>
-            {goal.savedSource === 'account'
-              ? `Saved in ${goal.accountName ?? 'linked account'}`
-              : 'Saved manually'}{' '}
-            · by {monthLabel(goal.targetDate.slice(0, 7))}
+            {goalSourceLabel(goal)} · by {monthLabel(goal.targetDate.slice(0, 7))}
           </span>
         </span>
         <button
@@ -323,13 +326,10 @@ function GoalEditor({
   );
   const [startDate, setStartDate] = useState(goal?.startDate ?? todayNY());
   const [targetDate, setTargetDate] = useState(goal?.targetDate ?? '');
-  const [source, setSource] = useState<'manual' | 'account'>(
-    goal?.savedSource ?? 'manual',
-  );
   const [saved, setSaved] = useState(
     goal?.savedAmount != null ? (goal.savedAmount / 100).toFixed(2) : '',
   );
-  const [accountId, setAccountId] = useState(goal?.accountId ?? '');
+  const [linkedIds, setLinkedIds] = useState<string[]>(goal?.accountIds ?? []);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -338,10 +338,21 @@ function GoalEditor({
   useEffect(() => {
     getAccounts()
       .then((r) =>
-        setAccounts(r.accounts.filter((a) => a.current != null)),
+        setAccounts(
+          r.accounts.filter(
+            (a) => a.manualKind !== 'debt' && a.type !== 'credit' && a.type !== 'loan',
+          ),
+        ),
       )
       .catch(() => {});
   }, []);
+
+  const linkedAccounts = linkedIds
+    .map((id) => accounts.find((a) => a.SK === id))
+    .filter((a): a is Account => a != null);
+  const availableAccounts = accounts.filter(
+    (a) => a.current != null && !linkedIds.includes(a.SK),
+  );
 
   const save = async () => {
     const body: GoalBody = {
@@ -349,13 +360,9 @@ function GoalEditor({
       target: parseFloat(target),
       startDate,
       targetDate,
-      savedSource: source,
+      savedAmount: saved.trim() === '' ? 0 : parseFloat(saved),
+      accountIds: linkedIds,
     };
-    if (source === 'manual') {
-      body.savedAmount = saved.trim() === '' ? 0 : parseFloat(saved);
-    } else {
-      body.accountId = accountId || null;
-    }
     if (!body.name) {
       setError('Name is required');
       return;
@@ -366,10 +373,6 @@ function GoalEditor({
     }
     if (!targetDate) {
       setError('Pick a target date');
-      return;
-    }
-    if (source === 'account' && !accountId) {
-      setError('Pick the account holding this goal');
       return;
     }
     setSaving(true);
@@ -446,59 +449,87 @@ function GoalEditor({
       <div className="muted" style={{ fontSize: 13, margin: '8px 0 6px' }}>
         Saved money
       </div>
-      <div className="segmented" role="tablist" aria-label="Savings source">
-        <button
-          role="tab"
-          aria-selected={source === 'manual'}
-          className={source === 'manual' ? 'active' : ''}
-          onClick={() => setSource('manual')}
-        >
-          Manual
-        </button>
-        <button
-          role="tab"
-          aria-selected={source === 'account'}
-          className={source === 'account' ? 'active' : ''}
-          onClick={() => setSource('account')}
-        >
-          Linked account
-        </button>
+      <div className="field">
+        <label htmlFor="goal-saved">Saved by hand ($)</label>
+        <input
+          id="goal-saved"
+          inputMode="decimal"
+          value={saved}
+          onChange={(e) => setSaved(e.target.value)}
+          placeholder="0.00"
+        />
       </div>
-      {source === 'manual' ? (
-        <div className="field" style={{ marginTop: 12 }}>
-          <label htmlFor="goal-saved">Saved so far ($)</label>
-          <input
-            id="goal-saved"
-            inputMode="decimal"
-            value={saved}
-            onChange={(e) => setSaved(e.target.value)}
-            placeholder="0.00"
-          />
-        </div>
-      ) : (
-        <div className="field" style={{ marginTop: 12 }}>
-          <label htmlFor="goal-account">Account</label>
-          <select
-            id="goal-account"
-            value={accountId}
-            onChange={(e) => setAccountId(e.target.value)}
-          >
-            <option value="">Pick an account…</option>
-            {accounts.map((a) => (
-              <option key={a.SK} value={a.SK}>
+      <div className="field">
+        <label htmlFor="goal-accounts">Linked accounts</label>
+        <select
+          id="goal-accounts"
+          value=""
+          onChange={(e) => {
+            if (e.target.value) {
+              setLinkedIds((ids) => [...ids, e.target.value]);
+            }
+          }}
+        >
+          <option value="">
+            {availableAccounts.length > 0
+              ? 'Add an account…'
+              : 'No more accounts to link'}
+          </option>
+          {availableAccounts.map((a) => (
+            <option key={a.SK} value={a.SK}>
+              {a.nickname}
+              {a.mask ? ` ···${a.mask}` : ''} — {money(Math.round((a.current ?? 0) * 100))}
+            </option>
+          ))}
+        </select>
+        <p className="muted" style={{ fontSize: 12, margin: '6px 0 0' }}>
+          Each linked account's full balance counts toward this goal.
+        </p>
+      </div>
+      {linkedAccounts.length > 0 && (
+        <div
+          className="card"
+          style={{ padding: '4px 16px', marginBottom: 12 }}
+        >
+          {linkedAccounts.map((a) => (
+            <div
+              key={a.SK}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '8px 0',
+                borderBottom: '1px solid var(--line)',
+                minHeight: 44,
+              }}
+            >
+              <span style={{ flex: 1, minWidth: 0, fontSize: 15 }}>
                 {a.nickname}
-                {a.mask ? ` ···${a.mask}` : ''} — {money(Math.round((a.current ?? 0) * 100))}
-              </option>
-            ))}
-          </select>
+                {a.mask ? ` ···${a.mask}` : ''}
+                <span className="muted" style={{ fontSize: 12 }}>
+                  {' '}
+                  — {money(Math.round((a.current ?? 0) * 100))}
+                </span>
+              </span>
+              <button
+                className="icon-btn"
+                aria-label={`Unlink ${a.nickname}`}
+                onClick={() =>
+                  setLinkedIds((ids) => ids.filter((id) => id !== a.SK))
+                }
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
       {goal && (
         <p className="muted" style={{ fontSize: 12, margin: '12px 0 0' }}>
           Currently {money(goal.saved)} saved
-          {goal.savedSource === 'account' && goal.accountName
-            ? ` in ${goal.accountName}`
+          {goalSourceLabel(goal) !== 'Saved manually'
+            ? ` (${goalSourceLabel(goal).replace(/^Saved in /, '')})`
             : ''}
           .
         </p>
