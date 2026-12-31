@@ -491,7 +491,7 @@ function GoalEditor({
           className="card"
           style={{ padding: '4px 16px', marginBottom: 12 }}
         >
-          {linkedAccounts.map((a) => (
+          {linkedAccounts.map((a, i) => (
             <div
               key={a.SK}
               style={{
@@ -499,7 +499,10 @@ function GoalEditor({
                 alignItems: 'center',
                 gap: 10,
                 padding: '8px 0',
-                borderBottom: '1px solid var(--line)',
+                borderBottom:
+                  i === linkedAccounts.length - 1
+                    ? 'none'
+                    : '1px solid var(--line)',
                 minHeight: 44,
               }}
             >

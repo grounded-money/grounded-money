@@ -375,6 +375,13 @@ export async function runFundSettlement() {
     } else {
       lines.push('Funds are square — no transfer needed.');
     }
+    // Manual account balances don't sync — nudge a monthly review.
+    const accts = await queryAll('ACCT');
+    if (accts.some((a) => a.manual === true)) {
+      lines.push(
+        'Reminder: update balances on your manual accounts so linked goals and net worth stay accurate.',
+      );
+    }
     await notify('funds', lines.join('\n'), {
       month,
       setAside,
