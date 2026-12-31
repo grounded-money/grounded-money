@@ -191,13 +191,26 @@ export function Alerts({ onBack }: { onBack?: () => void }) {
             always send.
           </p>
           {hasHidden && (
-            <label className="switch-row" style={{ marginBottom: 4 }}>
-              <span>Show hidden categories</span>
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '8px 0',
+                borderBottom: '1px solid var(--line)',
+                minHeight: 44,
+                cursor: 'pointer',
+              }}
+            >
+              <span style={{ flex: 1, minWidth: 0, fontSize: 15 }}>
+                Show hidden categories
+              </span>
               <input
                 type="checkbox"
-                role="switch"
                 checked={showHidden}
                 onChange={(e) => setShowHidden(e.target.checked)}
+                aria-label="Show hidden categories"
+                style={{ width: 20, height: 20, flexShrink: 0 }}
               />
             </label>
           )}
