@@ -399,7 +399,9 @@ export function GoalChart({
     const set = new Set<string>([
       startDate,
       targetDate,
-      ...[...actual.keys()].filter((date) => date >= startDate),
+      ...[...actual.keys()].filter(
+        (date) => date >= startDate && date <= targetDate,
+      ),
     ]);
     return [...set].sort();
   }, [startDate, targetDate, actual]);
@@ -416,18 +418,24 @@ export function GoalChart({
     1,
   );
 
-  const x = (i: number) =>
-    dates.length === 1
-      ? padLeft + plotW / 2
-      : padLeft + (i / (dates.length - 1)) * plotW;
+  const dateSpan = parseDay(targetDate) - parseDay(startDate);
+  const x = (date: string) =>
+    dateSpan > 0
+      ? padLeft +
+        Math.min(
+          1,
+          Math.max(0, (parseDay(date) - parseDay(startDate)) / dateSpan),
+        ) *
+          plotW
+      : padLeft + plotW / 2;
   const y = (v: number) =>
     padTop + (1 - Math.min(maxVal, Math.max(0, v)) / maxVal) * plotH;
 
   const lineFor = (fn: (d: string) => number | null) => {
     const pts: string[] = [];
-    dates.forEach((d, i) => {
+    dates.forEach((d) => {
       const v = fn(d);
-      if (v !== null) pts.push(`${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+      if (v !== null) pts.push(`${x(d).toFixed(1)},${y(v).toFixed(1)}`);
     });
     return pts.join(' ');
   };
@@ -442,7 +450,7 @@ export function GoalChart({
     actualSeries.unshift({ date: startDate, saved: 0 });
   }
   const actualPoints = actualSeries.map(({ date, saved }) => ({
-    x: x(dates.indexOf(date)),
+    x: x(date),
     y: y(saved),
   }));
   const actualLine = actualPoints
@@ -452,7 +460,6 @@ export function GoalChart({
     actualPoints.length > 1
       ? `${actualPoints.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')} ${actualPoints[actualPoints.length - 1].x.toFixed(1)},${y(0).toFixed(1)} ${actualPoints[0].x.toFixed(1)},${y(0).toFixed(1)}`
       : '';
-  const targetIdx = dates.indexOf(targetDate);
   const axisTicks = [maxVal, maxVal / 2, 0];
   const fmtLabel = (d: string) =>
     new Date(parseDay(d)).toLocaleDateString('en-US', {
@@ -525,16 +532,14 @@ export function GoalChart({
             strokeLinecap="round"
           />
         )}
-        {targetIdx >= 0 && (
-          <circle
-            cx={x(targetIdx)}
-            cy={y(target)}
-            r="4"
-            fill="none"
-            stroke="var(--prior)"
-            strokeWidth="1.5"
-          />
-        )}
+        <circle
+          cx={x(targetDate)}
+          cy={y(target)}
+          r="4"
+          fill="none"
+          stroke="var(--prior)"
+          strokeWidth="1.5"
+        />
         <text
           x={padLeft}
           y={height - 4}
