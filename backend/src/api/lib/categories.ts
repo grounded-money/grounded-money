@@ -17,6 +17,8 @@ export interface Category {
   fundStart?: string | null;
   /** When true, budget alerts and digest "over budget" skip this category. */
   alertsMuted?: boolean;
+  /** Hidden (deleted) categories are excluded from pickers and budgets. */
+  hidden?: boolean;
 }
 
 const c = (

@@ -384,7 +384,9 @@ export async function getBudgets(month: string) {
     queryAll('RECUR'),
   ]);
 
-  const catList = cats as unknown as Category[];
+  // Hidden (deleted) categories are treated as nonexistent here: no budget
+  // row, no spend attribution, no fund contribution.
+  const catList = (cats as unknown as Category[]).filter((c) => !c.hidden);
   const catById = new Map(catList.map((c) => [c.id, c] as const));
   const catGroup = new Map(catList.map((c) => [c.id, c.group] as const));
 
