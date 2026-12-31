@@ -51,8 +51,12 @@ export interface BudgetsResponse {
     left: number | null;
     income: number | null;
     leftForSavings: number | null;
-    /** Sum of this month's fund contributions — the transfer amount. */
+    /** Sum of this month's fund contributions — part of the budget. */
     setAside: number;
+    /** Fund-category spend during the previous month. */
+    prevFundSpend: number;
+    /** setAside − prevFundSpend; + = move to savings, − = move back. */
+    netTransfer: number;
   };
   days: { date: string; cumulative: number }[];
   prevSpentMTD: number;

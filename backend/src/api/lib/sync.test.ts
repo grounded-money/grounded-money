@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   syncManualFundBillTransactions: vi.fn(),
   runBudgetAlerts: vi.fn(),
   runPriceAlerts: vi.fn(),
+  runFundSettlement: vi.fn(),
   updateItem: vi.fn(),
 }));
 
@@ -33,6 +34,7 @@ vi.mock('./recurring.js', () => ({
 vi.mock('./alerts.js', () => ({
   runBudgetAlerts: mocks.runBudgetAlerts,
   runPriceAlerts: mocks.runPriceAlerts,
+  runFundSettlement: mocks.runFundSettlement,
 }));
 vi.mock('./db.js', () => ({ updateItem: mocks.updateItem }));
 
@@ -60,6 +62,7 @@ describe('syncAll', () => {
     mocks.syncManualFundBillTransactions.mockResolvedValue({ categorized: 0 });
     mocks.runBudgetAlerts.mockResolvedValue(undefined);
     mocks.runPriceAlerts.mockResolvedValue(undefined);
+    mocks.runFundSettlement.mockResolvedValue(undefined);
   });
 
   it('forces Plaid refreshes only for an on-demand sync', async () => {

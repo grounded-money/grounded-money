@@ -208,7 +208,8 @@ export function Budgets({ onBack }: { onBack?: () => void }) {
             )}
           </div>
 
-          {(totals.setAside > 0 ||
+          {(totals.netTransfer !== 0 ||
+            totals.setAside > 0 ||
             (data.funds ?? []).length > 0 ||
             unfundedBills.length > 0) && (
             <div className="card" style={{ marginBottom: 12 }}>
@@ -220,16 +221,44 @@ export function Budgets({ onBack }: { onBack?: () => void }) {
                   gap: 8,
                 }}
               >
-                <span style={{ fontWeight: 600 }}>Set aside this month</span>
-                <span style={{ fontSize: 22, fontWeight: 700 }}>
-                  {formatMoney(totals.setAside, { cents: true })}
+                <span style={{ fontWeight: 600 }}>
+                  {totals.netTransfer > 0
+                    ? 'Move to savings'
+                    : totals.netTransfer < 0
+                      ? 'Move back to checking'
+                      : 'Set aside this month'}
+                </span>
+                <span
+                  style={{
+                    fontSize: 22,
+                    fontWeight: 700,
+                    color:
+                      totals.netTransfer < 0 ? 'var(--warn)' : undefined,
+                  }}
+                >
+                  {totals.netTransfer === 0
+                    ? formatMoney(0, { cents: true })
+                    : `${totals.netTransfer > 0 ? '+' : '−'}${formatMoney(Math.abs(totals.netTransfer), { cents: true })}`}
                 </span>
               </div>
               <p className="muted" style={{ margin: '6px 0 0', fontSize: 13 }}>
-                {totals.setAside > 0
-                  ? `Transfer this to savings — it covers ${data.funds.length} fund${data.funds.length === 1 ? '' : 's'}.`
-                  : 'Nothing to set aside this month.'}
+                {totals.netTransfer > 0
+                  ? `Transfer ${formatMoney(totals.netTransfer, { cents: true })} to savings — last month's fund spend is settled.`
+                  : totals.netTransfer < 0
+                    ? `Transfer ${formatMoney(-totals.netTransfer, { cents: true })} back to checking to cover last month's fund spend.`
+                    : totals.setAside > 0
+                      ? 'Nothing to move — contributions match last month\u2019s fund spend.'
+                      : 'Nothing to set aside this month.'}
               </p>
+              {(totals.setAside > 0 || totals.prevFundSpend > 0) && (
+                <p className="muted" style={{ margin: '4px 0 0', fontSize: 12 }}>
+                  +{formatMoney(totals.setAside, { cents: true })} into funds
+                  this month
+                  {totals.prevFundSpend > 0 &&
+                    ` − ${formatMoney(totals.prevFundSpend, { cents: true })} spent from funds last month`}
+                  .
+                </p>
+              )}
               {unfundedBills.length > 0 && (
                 <div style={{ marginTop: 10 }}>
                   <p className="muted" style={{ margin: '0 0 4px', fontSize: 13 }}>

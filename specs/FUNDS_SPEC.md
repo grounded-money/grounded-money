@@ -139,8 +139,23 @@ those (suggestion threshold: `bimonthly` and longer, plus `unknown` with
 - `warning: string | null`
 
 `totals` gains **`setAside`**: sum of `monthlyContribution` across funds
-active in the viewed month — i.e. the fund portion of `totals.limit`. It is
+active in the viewed month — the fund portion of `totals.limit`. It is
 a memo of money already inside the budget, not an addition to it.
+
+`totals` also gains **`prevFundSpend`** and **`netTransfer`**:
+
+- `prevFundSpend` — all fund-category spend during the *previous* month,
+  computed with the same rules as `fundView` (splits-aware, ignores only
+  `ignore === 'everything'`, respects each fund's `fundStart`).
+- `netTransfer = setAside − prevFundSpend` — the net cash movement between
+  checking and savings this month. Positive = move to savings; negative =
+  move back to checking; zero = square. This is a *settlement* figure: last
+  month's fund draws are reimbursed against this month's contributions, so
+  the savings balance tracks `saved` with a one-month lag on spend.
+
+The real-world transfer itself needs **no transaction**: categorize it as
+Transfers (excluded) if it isn't auto-detected, and a contains-rule covers
+repeat transfers. Fund math is accrual-based and never reads it.
 
 ## Auto-categorization
 
@@ -181,6 +196,21 @@ auto-advance (existing behavior). Add a daily pass in `syncAll` (after
 apply the same match + `userEdited` guard. Household scale makes the scan
 acceptable (same pattern as `applyRuleToPast`). Plaid bills are skipped —
 the stamp loop owns them.
+
+## Monthly settlement alert
+
+`runFundSettlement` in `lib/alerts.ts` fires once per month (NY days 1–3,
+deduped via `SENT` key `funds:YYYY-MM`) from both the hourly digest hook
+and the daily sync. It posts to Slack and the Notifications screen:
+
+```
+*Fund settlement — January*
+Funds spent $1,200.00 in December; $600.00 goes into funds in January.
+Move $600.00 from checking to savings.   (or "…from savings to checking" /
+"Funds are square — no transfer needed.")
+```
+
+Skipped when there are no funds and no prior fund spend.
 
 ## API changes
 

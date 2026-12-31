@@ -11,7 +11,12 @@ import {
   syncItemRecurring,
   syncManualFundBillTransactions,
 } from './recurring.js';
-import { runBudgetAlerts, runPriceAlerts, type PriceChange } from './alerts.js';
+import {
+  runBudgetAlerts,
+  runFundSettlement,
+  runPriceAlerts,
+  type PriceChange,
+} from './alerts.js';
 import { updateItem } from './db.js';
 
 export interface SyncAllResult {
@@ -157,6 +162,9 @@ export async function syncAll(
   });
   await runBudgetAlerts().catch((e) => {
     console.error(`[sync] budget alerts failed: ${e}`);
+  });
+  await runFundSettlement().catch((e) => {
+    console.error(`[sync] fund settlement failed: ${e}`);
   });
   return { results };
 }

@@ -328,7 +328,7 @@ async function computeFunds(
   fundCats: FundCategory[],
   month: string,
   billsByFund: Map<string, FundBillRef[]>,
-) {
+): Promise<{ funds: FundView[]; prevMonthSpend: number }> {
   const fundIds = new Set(fundCats.map((c) => c.id));
   const needed = new Set<string>();
   for (const c of fundCats) {
@@ -355,9 +355,21 @@ async function computeFunds(
       }
     }
   }
-  return fundCats.map((c) =>
-    fundView(c, spendByFund.get(c.id) ?? new Map(), month, billsByFund.get(c.id) ?? []),
-  );
+  // Fund spend during the previous month — last month's draws are what the
+  // monthly settlement nets against this month's contributions.
+  const prevMonth = shiftMonth(month, -1);
+  let prevMonthSpend = 0;
+  const funds = fundCats.map((c) => {
+    const byMonth = spendByFund.get(c.id);
+    prevMonthSpend += byMonth?.get(prevMonth) ?? 0;
+    return fundView(
+      c,
+      byMonth ?? new Map(),
+      month,
+      billsByFund.get(c.id) ?? [],
+    );
+  });
+  return { funds, prevMonthSpend };
 }
 
 // ---------- API ----------
@@ -408,11 +420,13 @@ export async function getBudgets(month: string) {
     billsByFund.set(fid, list);
   }
 
-  const funds = fundCats.length
+  const { funds, prevMonthSpend: prevFundSpend } = fundCats.length
     ? await computeFunds(fundCats, month, billsByFund)
-    : ([] as FundView[]);
-  // This month's total set-aside: what the user should transfer to savings.
+    : { funds: [] as FundView[], prevMonthSpend: 0 };
+  // This month's gross set-aside (part of the budget limit) and the net cash
+  // movement it implies once last month's fund draws are settled.
   const setAside = funds.reduce((t, f) => t + f.monthlyContribution, 0);
+  const netTransfer = setAside - prevFundSpend;
 
   // Actual income this month: income-group transactions are stored negative
   // (money in), so income = -sum.
@@ -564,6 +578,8 @@ export async function getBudgets(month: string) {
       income,
       leftForSavings: income === null ? null : income - totalLimit,
       setAside,
+      prevFundSpend,
+      netTransfer,
     },
     days,
     prevSpentMTD: prevCum,

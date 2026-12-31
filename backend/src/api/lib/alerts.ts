@@ -339,9 +339,64 @@ export async function runDigest(opts: { force?: boolean } = {}) {
   }
 }
 
+// ---------- monthly fund settlement ----------
+
+/**
+ * Once per month (days 1-3, deduped): report last month's fund draws vs this
+ * month's contributions and the net cash movement needed between checking
+ * and savings. Positive = move to savings, negative = move back.
+ */
+export async function runFundSettlement() {
+  try {
+    const today = todayNY();
+    if (Number(today.slice(8, 10)) > 3) return { sent: 0, skipped: 'schedule' };
+    const month = today.slice(0, 7);
+    const key = `funds:${month}`;
+    if (await wasSent(key)) return { sent: 0, skipped: 'sent' };
+
+    const budgets = await getBudgets(month);
+    const { setAside, prevFundSpend, netTransfer } = budgets.totals;
+    if (budgets.funds.length === 0 && prevFundSpend === 0) {
+      return { sent: 0, skipped: 'no-funds' };
+    }
+    await markSent(key);
+
+    const [y, m] = month.split('-').map(Number);
+    const prevMonthStr =
+      m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+    const lines = [
+      `*Fund settlement — ${monthLabel(month)}*`,
+      `Funds spent ${fmtMoney(prevFundSpend)} in ${monthLabel(prevMonthStr)}; ${fmtMoney(setAside)} goes into funds in ${monthLabel(month)}.`,
+    ];
+    if (netTransfer > 0) {
+      lines.push(`Move ${fmtMoney(netTransfer)} from checking to savings.`);
+    } else if (netTransfer < 0) {
+      lines.push(`Move ${fmtMoney(-netTransfer)} from savings to checking.`);
+    } else {
+      lines.push('Funds are square — no transfer needed.');
+    }
+    await notify('funds', lines.join('\n'), {
+      month,
+      setAside,
+      prevFundSpend,
+      netTransfer,
+    });
+    return { sent: 1 };
+  } catch (e) {
+    console.error(
+      `[alerts] fund settlement failed: ${e instanceof Error ? e.message : e}`,
+    );
+    return { sent: 0, error: true };
+  }
+}
+
 /** Hourly schedule hook: runs the digest only at the configured time. */
 export async function maybeRunDigest(force = false) {
-  return runDigest({ force });
+  const digest = await runDigest({ force });
+  await runFundSettlement().catch((e) => {
+    console.error(`[alerts] fund settlement failed: ${e}`);
+  });
+  return digest;
 }
 
 // ---------- in-app notification reads ----------
