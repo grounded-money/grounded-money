@@ -25,6 +25,14 @@ const IGNORE_OPTIONS: { value: IgnoreState; label: string }[] = [
   { value: 'everything', label: 'From everything' },
 ];
 
+// For excluded-group categories, 'none' and 'budget' are equivalent (they
+// never reach budget math anyway), so the only real choice is whether the
+// transaction still shows up in reports/watchlists.
+const EXCLUDED_IGNORE_OPTIONS: { value: IgnoreState; label: string }[] = [
+  { value: 'none', label: 'In reports' },
+  { value: 'everything', label: 'Hidden' },
+];
+
 export function TxnDetail({
   txn,
   categories,
@@ -41,6 +49,15 @@ export function TxnDetail({
   onDeleted: () => void;
 }) {
   const category = categories.find((c) => c.id === txn.categoryId);
+  const catById = new Map(categories.map((c) => [c.id, c] as const));
+  const partCategories = (
+    txn.splits && txn.splits.length > 0
+      ? txn.splits
+      : [{ categoryId: txn.categoryId }]
+  ).map((p) => catById.get(p.categoryId));
+  const excludedByCategory =
+    partCategories.length > 0 &&
+    partCategories.every((c) => c?.group === 'excluded');
   const [name, setName] = useState(txn.customName ?? '');
   const [note, setNote] = useState(txn.note ?? '');
   const [tagInput, setTagInput] = useState('');
@@ -188,21 +205,65 @@ export function TxnDetail({
 
           <div className="field">
             <label>Ignore</label>
-            <div className="segmented" role="radiogroup" aria-label="Ignore">
-              {IGNORE_OPTIONS.map((o) => (
-                <button
-                  key={o.value}
-                  role="radio"
-                  aria-checked={(txn.ignore ?? 'none') === o.value}
-                  className={
-                    (txn.ignore ?? 'none') === o.value ? 'active' : ''
-                  }
-                  onClick={() => patch({ ignore: o.value })}
+            {excludedByCategory ? (
+              <>
+                <div
+                  className="segmented"
+                  role="radiogroup"
+                  aria-label="Ignore"
                 >
-                  {o.label}
-                </button>
-              ))}
-            </div>
+                  {EXCLUDED_IGNORE_OPTIONS.map((o) => {
+                    const active =
+                      o.value === 'everything'
+                        ? (txn.ignore ?? 'none') === 'everything'
+                        : (txn.ignore ?? 'none') !== 'everything';
+                    return (
+                      <button
+                        key={o.value}
+                        role="radio"
+                        aria-checked={active}
+                        className={active ? 'active' : ''}
+                        onClick={() => {
+                          const next =
+                            o.value === 'everything'
+                              ? 'everything'
+                              : 'none';
+                          if ((txn.ignore ?? 'none') !== next) {
+                            patch({ ignore: next });
+                          }
+                        }}
+                      >
+                        {o.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p
+                  className="muted"
+                  style={{ margin: '6px 0 0', fontSize: 13 }}
+                >
+                  Excluded category — never counts as spending or budgets.
+                </p>
+              </>
+            ) : (
+              <div
+                className="segmented"
+                role="radiogroup"
+                aria-label="Ignore"
+              >
+                {IGNORE_OPTIONS.map((o) => (
+                  <button
+                    key={o.value}
+                    role="radio"
+                    aria-checked={(txn.ignore ?? 'none') === o.value}
+                    className={(txn.ignore ?? 'none') === o.value ? 'active' : ''}
+                    onClick={() => patch({ ignore: o.value })}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <label className="switch-row">
