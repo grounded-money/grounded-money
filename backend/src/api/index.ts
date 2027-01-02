@@ -839,8 +839,15 @@ const authedRoutes: Route[] = [
       if (months === null) {
         return errors(400, ['months must be 1, 3, 6, or 12'], event);
       }
+      const qp = event.queryStringParameters ?? {};
       try {
-        return ok(await getCategoryDetail(params.id, months), event);
+        return ok(
+          await getCategoryDetail(params.id, months, {
+            start: qp.start,
+            end: qp.end,
+          }),
+          event,
+        );
       } catch (e) {
         if (e instanceof CategoryError) {
           return errors(e.message === 'Category not found' ? 404 : 400, [

@@ -3,7 +3,7 @@ import {
   txnRowsForMonths,
 } from './transactions.js';
 import { listCategories, CategoryError, type Category } from './categories.js';
-import { getBudgets } from './budgets.js';
+import { BILLS_KEY, getBudgets } from './budgets.js';
 import { queryAll } from './db.js';
 
 export type SpendRange = 'week' | 'month' | 'quarter' | 'year';
@@ -619,34 +619,73 @@ export async function getSpending(
 
 // ---------- category detail ----------
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export interface CategoryDetailWindow {
+  /** Inclusive YYYY-MM-DD bounds of the period the user drilled into. The
+   * detail window always covers this period and extends back `historyMonths`
+   * calendar months from `end`'s month, whichever reaches further. */
+  start?: string;
+  end?: string;
+}
+
 /**
  * Everything the category detail screen needs: monthly totals for the bar
- * chart, this month's budget ring, the transaction list, and whether the
- * category is on a watch list.
+ * chart, budget status across the window, the transaction list, and whether
+ * the category is on a watch list. Without a window, behaves as before:
+ * the last `historyMonths` months ending today.
  */
 export async function getCategoryDetail(
   id: string,
   historyMonths: CategoryHistoryMonths = 1,
+  window?: CategoryDetailWindow,
 ) {
   const today = todayNY();
-  const curMonth = monthKey(today);
-  const months = categoryHistoryMonthKeys(today, historyMonths);
-  const [cats, watchRows, budget] = await Promise.all([
+  const end = window?.end && DATE_RE.test(window.end) ? window.end : today;
+  const endMonth = monthKey(end);
+  const histMonths = categoryHistoryMonthKeys(end, historyMonths);
+  const histStart = `${histMonths[0]}-01`;
+  let txnStart =
+    window?.start && DATE_RE.test(window.start) && window.start < histStart
+      ? window.start
+      : histStart;
+  // A sub-month period (e.g. a week) starting inside the history window's
+  // first month shouldn't pull in earlier days of that month.
+  if (
+    window?.start &&
+    DATE_RE.test(window.start) &&
+    monthKey(window.start) === monthKey(histStart) &&
+    window.start > histStart &&
+    window.start <= end
+  ) {
+    txnStart = window.start;
+  }
+  // Cap the read window so a bogus `start` can't fan out unboundedly.
+  const floorMonth = shiftMonthKey(endMonth, -35);
+  if (monthKey(txnStart) < floorMonth) txnStart = `${floorMonth}-01`;
+
+  const windowMonths: string[] = [];
+  for (let m = monthKey(txnStart); m <= endMonth; m = shiftMonthKey(m, 1)) {
+    windowMonths.push(m);
+  }
+
+  const [cats, watchRows, budgetMonths] = await Promise.all([
     listCategories(),
     queryAll('WATCH').catch(() => []),
-    getBudgets(curMonth).catch(() => null),
+    Promise.all(windowMonths.map((m) => getBudgets(m).catch(() => null))),
   ]);
   const catList = cats as unknown as Category[];
   const cat = catList.find((c) => c.id === id);
   if (!cat) throw new CategoryError('Category not found');
 
-  const rows = await txnRowsForMonths(months);
+  const rows = await txnRowsForMonths(windowMonths);
   const txns = rows as unknown as TxnLike[];
-  const monthly = new Map<string, number>(months.map((m) => [m, 0]));
+  const monthly = new Map<string, number>(windowMonths.map((m) => [m, 0]));
 
   const transactions: (TxnLike & { categoryAmount: number })[] = [];
   for (const t of txns) {
     if (t.ignore === 'everything') continue;
+    if (t.date < txnStart || t.date > end) continue;
     const parts = partsOf(t);
     const catAmount = parts
       .filter((p) => p.categoryId === id)
@@ -662,12 +701,41 @@ export async function getCategoryDetail(
     ),
   );
 
-  const budgetRow =
-    cat.group === 'bills' || cat.group === 'spending'
-      ? budget?.categories.find(
-          (r) => r.key === (cat.group === 'bills' ? 'group:bills' : cat.id),
-        )
-      : undefined;
+  // Budget status summed across the window's months. `limit`/`left` stay null
+  // when no month in the window sets a limit for this category.
+  let budget: {
+    limit: number | null;
+    spent: number;
+    budgetSpent: number;
+    left: number | null;
+  } | null = null;
+  if (cat.group === 'bills' || cat.group === 'spending') {
+    const key = cat.group === 'bills' ? BILLS_KEY : cat.id;
+    let limit = 0;
+    let spent = 0;
+    let budgetSpent = 0;
+    let anyLimit = false;
+    let anyData = false;
+    for (const b of budgetMonths) {
+      const row = b?.categories.find((r) => r.key === key);
+      if (!row) continue;
+      anyData = true;
+      spent += row.spent;
+      budgetSpent += row.budgetSpent;
+      if (row.limit !== null) {
+        anyLimit = true;
+        limit += row.limit;
+      }
+    }
+    if (anyData) {
+      budget = {
+        limit: anyLimit ? limit : null,
+        spent,
+        budgetSpent,
+        left: anyLimit ? limit - budgetSpent : null,
+      };
+    }
+  }
 
   const watching = watchRows.some(
     (w) => w.type === 'category' && w.value === id,
@@ -675,18 +743,11 @@ export async function getCategoryDetail(
 
   return {
     category: cat,
-    months: months.map((month) => ({
+    months: windowMonths.map((month) => ({
       month,
       spent: monthly.get(month) ?? 0,
     })),
-    budget: budgetRow
-      ? {
-          limit: budgetRow.limit,
-          spent: budgetRow.spent,
-          budgetSpent: budgetRow.budgetSpent,
-          left: budgetRow.left,
-        }
-      : null,
+    budget,
     watching,
     transactions: transactions.slice(0, 1000).map((t) => {
       const { PK: _pk, SK: _sk, ...rest } = t as unknown as Record<

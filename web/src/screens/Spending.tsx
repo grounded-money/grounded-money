@@ -3,6 +3,7 @@ import { ArrowDownLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import {
   getSpending,
   type CategorySpend,
+  type SpendPeriodStat,
   type SpendRange,
   type SpendingResponse,
   type TagSpend,
@@ -40,6 +41,8 @@ type CategoryDetailTarget = Pick<
 type CategoryDetailState = {
   category: CategoryDetailTarget;
   rootViewResetToken?: number;
+  period: SpendingResponse['period'];
+  periods: SpendPeriodStat[];
 };
 
 interface PeriodBudget {
@@ -132,7 +135,7 @@ export function Spending({
   const periodPickerRef = useRef<HTMLDivElement>(null);
   const activeDetail =
     detail && detail.rootViewResetToken === rootViewResetToken
-      ? detail.category
+      ? detail
       : null;
 
   const load = useCallback(async (billsChanged = false) => {
@@ -287,8 +290,10 @@ export function Spending({
   if (activeDetail) {
     return (
       <CategoryDetail
-        category={activeDetail}
+        category={activeDetail.category}
         categories={categories}
+        period={activeDetail.period}
+        periods={activeDetail.periods}
         onBack={() => setDetail(null)}
         onChanged={refresh}
       />
@@ -540,7 +545,12 @@ export function Spending({
                         row={r}
                         total={total}
                         onClick={() =>
-                          setDetail({ category: r, rootViewResetToken })
+                          setDetail({
+                            category: r,
+                            rootViewResetToken,
+                            period: data.period,
+                            periods: data.periods,
+                          })
                         }
                       />
                     ),
@@ -577,7 +587,12 @@ export function Spending({
                     key={t.categoryId}
                     aria-label={`View ${t.name} transactions`}
                     onClick={() =>
-                      setDetail({ category: t, rootViewResetToken })
+                      setDetail({
+                        category: t,
+                        rootViewResetToken,
+                        period: data.period,
+                        periods: data.periods,
+                      })
                     }
                     style={{
                       display: 'flex',
@@ -746,7 +761,12 @@ export function Spending({
                   key={e.categoryId}
                   aria-label={`View ${e.count} transactions in ${e.name}`}
                   onClick={() =>
-                    setDetail({ category: e, rootViewResetToken })
+                    setDetail({
+                      category: e,
+                      rootViewResetToken,
+                      period: data.period,
+                      periods: data.periods,
+                    })
                   }
                   style={{
                     display: 'flex',

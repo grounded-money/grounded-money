@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Download, RefreshCw, Star } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  RefreshCw,
+  Star,
+} from 'lucide-react';
 import {
   createWatchlist,
   deleteWatchlist,
@@ -8,6 +14,8 @@ import {
   type CategoryHistoryMonths,
   type CategoryDetailResponse,
   type CategorySpend,
+  type SpendPeriodStat,
+  type SpendingResponse,
 } from '../api/spending';
 import { getCategories } from '../api/transactions';
 import { ManageBudget } from './Budgets';
@@ -30,16 +38,21 @@ type CategoryDetailTarget = Pick<
 export function CategoryDetail({
   category,
   categories,
+  period,
+  periods,
   onBack,
   onChanged,
 }: {
   category: CategoryDetailTarget;
   categories: Category[];
+  period: SpendingResponse['period'];
+  periods: SpendPeriodStat[];
   onBack: () => void;
   onChanged?: () => void;
 }) {
   const [data, setData] = useState<CategoryDetailResponse | null>(null);
   const [historyMonths, setHistoryMonths] = useState<CategoryHistoryMonths>(1);
+  const [selKey, setSelKey] = useState(period.key);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [sort, setSort] = useState<SortMode>('newest');
@@ -50,13 +63,19 @@ export function CategoryDetail({
   const [cats, setCats] = useState<Category[]>(categories);
   const requestId = useRef(0);
 
+  const sel = periods.find((p) => p.key === selKey) ?? period;
+  const selIndex = periods.findIndex((p) => p.key === sel.key);
+
   const load = useCallback(async () => {
     const currentRequest = ++requestId.current;
     setLoading(true);
     setError('');
     try {
       const [d, w] = await Promise.all([
-        getCategoryDetail(category.categoryId, historyMonths),
+        getCategoryDetail(category.categoryId, historyMonths, {
+          start: sel.start,
+          end: sel.end,
+        }),
         getWatchlists().catch(() => ({ watchlists: [] })),
       ]);
       if (currentRequest !== requestId.current) return;
@@ -73,7 +92,7 @@ export function CategoryDetail({
     } finally {
       if (currentRequest === requestId.current) setLoading(false);
     }
-  }, [category.categoryId, historyMonths]);
+  }, [category.categoryId, historyMonths, sel.start, sel.end]);
 
   useEffect(() => {
     load();
@@ -145,12 +164,31 @@ export function CategoryDetail({
       timeZone: 'UTC',
     }),
   );
-  const historyLabel = `${historyMonths} ${historyMonths === 1 ? 'month' : 'months'}`;
   const budget = data?.budget;
   const ringPct =
     budget?.limit && budget.limit > 0
       ? Math.min(1, budget.budgetSpent / budget.limit)
       : 0;
+
+  // Label for the window the backend actually returned: the selected period
+  // plus up to `historyMonths` months of history, whichever reaches further.
+  const windowLabel = (() => {
+    if (months.length === 0) return '';
+    if (months.length === 1) return monthLabel(months[0].month);
+    const first = months[0].month;
+    const last = months[months.length - 1].month;
+    const short = (m: string) =>
+      new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-US', {
+        month: 'short',
+        timeZone: 'UTC',
+      });
+    return first.slice(0, 4) === last.slice(0, 4)
+      ? `${short(first)} – ${short(last)} ${last.slice(0, 4)}`
+      : `${short(first)} ${first.slice(0, 4)} – ${short(last)} ${last.slice(0, 4)}`;
+  })();
+  const canPrev = selIndex > 0;
+  const canNext = selIndex >= 0 && selIndex < periods.length - 1;
+  const budgetEditMonth = months.length === 1 ? months[0].month : null;
 
   return (
     <section aria-label={category.name}>
@@ -178,6 +216,36 @@ export function CategoryDetail({
         </button>
       </div>
 
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 4,
+          margin: '-4px 0 12px',
+        }}
+      >
+        <button
+          className="icon-btn"
+          aria-label="Previous period"
+          disabled={!canPrev}
+          onClick={() => setSelKey(periods[selIndex - 1].key)}
+        >
+          <ChevronLeft size={18} />
+        </button>
+        <span className="muted" style={{ fontSize: 13, minWidth: 90, textAlign: 'center' }}>
+          {sel.label}
+        </span>
+        <button
+          className="icon-btn"
+          aria-label="Next period"
+          disabled={!canNext}
+          onClick={() => setSelKey(periods[selIndex + 1].key)}
+        >
+          <ChevronRight size={18} />
+        </button>
+      </div>
+
       {error && <ErrorState message={error} />}
       {!data && loading && !error && <Loading />}
 
@@ -194,7 +262,7 @@ export function CategoryDetail({
               }}
             >
               <h3 style={{ margin: 0, fontSize: 15 }}>
-                Monthly totals · last {historyLabel}
+                Monthly totals · {windowLabel}
               </h3>
               {loading && <UpdatingIndicator />}
             </div>
@@ -213,7 +281,7 @@ export function CategoryDetail({
             </div>
             {months.every((m) => m.spent === 0) ? (
               <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>
-                No transactions in the last {historyLabel}.
+                No transactions in {windowLabel}.
               </p>
             ) : (
               <BarChart
@@ -243,21 +311,23 @@ export function CategoryDetail({
                   </div>
                   <div className="muted" style={{ fontSize: 13 }}>
                     {budget.limit != null
-                      ? `${money(budget.budgetSpent)} of ${money(budget.limit)} · ${monthLabel(currentMonthNY())}`
+                      ? `${money(budget.budgetSpent)} of ${money(budget.limit)} · ${windowLabel}`
                       : 'Set a limit in Budgets'}
                   </div>
-                  <button
-                    className="btn btn-secondary"
-                    style={{
-                      minHeight: 36,
-                      padding: '6px 12px',
-                      fontSize: 14,
-                      marginTop: 8,
-                    }}
-                    onClick={() => setEditingBudget(true)}
-                  >
-                    Edit budget
-                  </button>
+                  {budgetEditMonth && (
+                    <button
+                      className="btn btn-secondary"
+                      style={{
+                        minHeight: 36,
+                        padding: '6px 12px',
+                        fontSize: 14,
+                        marginTop: 8,
+                      }}
+                      onClick={() => setEditingBudget(true)}
+                    >
+                      Edit budget
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -281,7 +351,7 @@ export function CategoryDetail({
                   Transactions · {data.transactions.length}
                 </h3>
                 <span className="muted" style={{ fontSize: 11 }}>
-                  Last {historyLabel}
+                  {windowLabel}
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -351,7 +421,7 @@ export function CategoryDetail({
 
       {editingBudget && (
         <ManageBudget
-          month={currentMonthNY()}
+          month={budgetEditMonth ?? currentMonthNY()}
           onClose={() => setEditingBudget(false)}
           onSaved={() => {
             setEditingBudget(false);

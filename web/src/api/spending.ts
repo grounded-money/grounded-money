@@ -118,9 +118,13 @@ export function getSpending(
 export function getCategoryDetail(
   id: string,
   months: CategoryHistoryMonths = 1,
+  window?: { start?: string; end?: string },
 ) {
+  const params = new URLSearchParams({ months: String(months) });
+  if (window?.start) params.set('start', window.start);
+  if (window?.end) params.set('end', window.end);
   return api<CategoryDetailResponse>(
-    `/spending/category/${encodeURIComponent(id)}?months=${months}`,
+    `/spending/category/${encodeURIComponent(id)}?${params.toString()}`,
   );
 }
 
