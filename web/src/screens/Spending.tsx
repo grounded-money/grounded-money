@@ -511,6 +511,7 @@ export function Spending({
                 }}
               >
                 <Donut
+                  key={`${data.range}:${data.period.key}:${includeBills}:${tab}`}
                   segments={segments}
                   centerTop={`Total spent in ${
                     data.range === 'month'

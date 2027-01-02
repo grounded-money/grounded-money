@@ -221,12 +221,22 @@ describe('Spending donut period label', () => {
     await waitFor(() =>
       expect(screen.getByText(/Total spent in January 2027/)).toBeTruthy(),
     );
+    const januaryDonut = screen.getByRole('img', { name: 'Spending breakdown' });
     const chip = screen.getByText('Dec 2026');
     fireEvent.click(chip);
     await waitFor(() =>
       expect(screen.getByText(/Total spent in December 2026/)).toBeTruthy(),
     );
+    expect(screen.getByRole('img', { name: 'Spending breakdown' })).not.toBe(
+      januaryDonut,
+    );
     expect(screen.getAllByText('$543.21').length).toBeGreaterThan(0);
+
+    const categoriesDonut = screen.getByRole('img', { name: 'Spending breakdown' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Tags' }));
+    expect(screen.getByRole('img', { name: 'Spending breakdown' })).not.toBe(
+      categoriesDonut,
+    );
   });
 
   it('does not offer period chips from a stale range while switching', async () => {
