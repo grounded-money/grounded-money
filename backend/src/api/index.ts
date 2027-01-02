@@ -825,26 +825,17 @@ const authedRoutes: Route[] = [
     method: 'GET',
     pattern: compile('/spending/category/{id}'),
     handler: async (event, _a, _b, params) => {
-      const monthsParam = event.queryStringParameters?.months;
-      const months =
-        monthsParam === undefined || monthsParam === '1'
-          ? 1
-          : monthsParam === '3'
-            ? 3
-            : monthsParam === '6'
-              ? 6
-              : monthsParam === '12'
-                ? 12
-                : null;
-      if (months === null) {
-        return errors(400, ['months must be 1, 3, 6, or 12'], event);
-      }
       const qp = event.queryStringParameters ?? {};
+      const units = qp.units === undefined ? undefined : Number(qp.units);
+      if (units !== undefined && !Number.isInteger(units)) {
+        return errors(400, ['units must be an integer'], event);
+      }
       try {
         return ok(
-          await getCategoryDetail(params.id, months, {
-            start: qp.start,
-            end: qp.end,
+          await getCategoryDetail(params.id, {
+            range: qp.range,
+            period: qp.period,
+            units,
           }),
           event,
         );

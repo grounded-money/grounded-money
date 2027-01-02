@@ -11,11 +11,11 @@ import {
   deleteWatchlist,
   getCategoryDetail,
   getWatchlists,
-  type CategoryHistoryMonths,
   type CategoryDetailResponse,
+  type CategorySeriesPoint,
   type CategorySpend,
-  type SpendPeriodStat,
-  type SpendingResponse,
+  type CategoryUnits,
+  type SpendRange,
 } from '../api/spending';
 import { getCategories } from '../api/transactions';
 import { ManageBudget } from './Budgets';
@@ -24,7 +24,7 @@ import { CategoryIcon } from '../components/CategoryIcon';
 import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
 import { ErrorState, Loading } from '../components/States';
-import { formatMoney, monthLabel, currentMonthNY } from '../utils/format';
+import { formatMoney } from '../utils/format';
 import type { Category, Transaction } from '../types';
 
 const money = (cents: number) => formatMoney(cents, { cents: true });
@@ -35,24 +35,61 @@ type CategoryDetailTarget = Pick<
   'categoryId' | 'name' | 'icon' | 'color'
 >;
 
+const RANGES: { key: SpendRange; label: string; unit: string; totals: string }[] = [
+  { key: 'week', label: 'Week', unit: 'wk', totals: 'Weekly' },
+  { key: 'month', label: 'Month', unit: 'mo', totals: 'Monthly' },
+  { key: 'quarter', label: 'Quarter', unit: 'qtr', totals: 'Quarterly' },
+  { key: 'year', label: 'Year', unit: 'yr', totals: 'Yearly' },
+];
+const UNITS: CategoryUnits[] = [1, 2, 3, 4];
+
+function fmtDate(d: string) {
+  return new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** Compact bar label for a series point, sized to the range granularity. */
+function seriesLabel(range: SpendRange, p: CategorySeriesPoint): string {
+  if (range === 'week') {
+    return new Date(`${p.start}T00:00:00Z`).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
+  }
+  if (range === 'month') {
+    return new Date(`${p.start}T00:00:00Z`).toLocaleDateString('en-US', {
+      month: 'short',
+      timeZone: 'UTC',
+    });
+  }
+  if (range === 'quarter') return `Q${p.key.split('-Q')[1]}`;
+  return p.key;
+}
+
 export function CategoryDetail({
   category,
   categories,
-  period,
-  periods,
+  initialRange,
+  initialPeriod,
   onBack,
   onChanged,
 }: {
   category: CategoryDetailTarget;
   categories: Category[];
-  period: SpendingResponse['period'];
-  periods: SpendPeriodStat[];
+  initialRange: SpendRange;
+  initialPeriod?: string;
   onBack: () => void;
   onChanged?: () => void;
 }) {
   const [data, setData] = useState<CategoryDetailResponse | null>(null);
-  const [historyMonths, setHistoryMonths] = useState<CategoryHistoryMonths>(1);
-  const [selKey, setSelKey] = useState(period.key);
+  const [range, setRange] = useState<SpendRange>(initialRange);
+  const [periodKey, setPeriodKey] = useState<string | undefined>(initialPeriod);
+  const [units, setUnits] = useState<CategoryUnits>(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [sort, setSort] = useState<SortMode>('newest');
@@ -63,18 +100,16 @@ export function CategoryDetail({
   const [cats, setCats] = useState<Category[]>(categories);
   const requestId = useRef(0);
 
-  const sel = periods.find((p) => p.key === selKey) ?? period;
-  const selIndex = periods.findIndex((p) => p.key === sel.key);
-
   const load = useCallback(async () => {
     const currentRequest = ++requestId.current;
     setLoading(true);
     setError('');
     try {
       const [d, w] = await Promise.all([
-        getCategoryDetail(category.categoryId, historyMonths, {
-          start: sel.start,
-          end: sel.end,
+        getCategoryDetail(category.categoryId, {
+          range,
+          period: periodKey,
+          units,
         }),
         getWatchlists().catch(() => ({ watchlists: [] })),
       ]);
@@ -92,7 +127,7 @@ export function CategoryDetail({
     } finally {
       if (currentRequest === requestId.current) setLoading(false);
     }
-  }, [category.categoryId, historyMonths, sel.start, sel.end]);
+  }, [category.categoryId, range, periodKey, units]);
 
   useEffect(() => {
     load();
@@ -157,38 +192,31 @@ export function CategoryDetail({
     URL.revokeObjectURL(url);
   };
 
-  const months = data?.months ?? [];
-  const labels = months.map((m) =>
-    new Date(`${m.month}-01T00:00:00Z`).toLocaleDateString('en-US', {
-      month: 'short',
-      timeZone: 'UTC',
-    }),
-  );
+  const series = data?.series ?? [];
+  // Period nav only reflects the current range; while a range switch is
+  // loading, `data` still describes the previous range.
+  const inRange = data?.range === range;
+  const period = inRange ? data?.period : undefined;
+  const periods = inRange ? (data?.periods ?? []) : [];
+  const periodIndex = period ? periods.findIndex((p) => p.key === period.key) : -1;
+  const rangeMeta = RANGES.find((r) => r.key === range) ?? RANGES[1];
+
+  // Label for the whole window: the period itself when it stands alone,
+  // otherwise the covered date range.
+  const windowLabel = (() => {
+    if (series.length === 0) return '';
+    if (series.length === 1) return series[0].label;
+    return `${fmtDate(series[0].start)} – ${fmtDate(series[series.length - 1].end)}`;
+  })();
   const budget = data?.budget;
   const ringPct =
     budget?.limit && budget.limit > 0
       ? Math.min(1, budget.budgetSpent / budget.limit)
       : 0;
-
-  // Label for the window the backend actually returned: the selected period
-  // plus up to `historyMonths` months of history, whichever reaches further.
-  const windowLabel = (() => {
-    if (months.length === 0) return '';
-    if (months.length === 1) return monthLabel(months[0].month);
-    const first = months[0].month;
-    const last = months[months.length - 1].month;
-    const short = (m: string) =>
-      new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-US', {
-        month: 'short',
-        timeZone: 'UTC',
-      });
-    return first.slice(0, 4) === last.slice(0, 4)
-      ? `${short(first)} – ${short(last)} ${last.slice(0, 4)}`
-      : `${short(first)} ${first.slice(0, 4)} – ${short(last)} ${last.slice(0, 4)}`;
-  })();
-  const canPrev = selIndex > 0;
-  const canNext = selIndex >= 0 && selIndex < periods.length - 1;
-  const budgetEditMonth = months.length === 1 ? months[0].month : null;
+  // Budget editing is monthly-only: offer it when the window is exactly one
+  // calendar month (month range, 1 unit).
+  const budgetEditMonth =
+    range === 'month' && units === 1 ? period?.key : null;
 
   return (
     <section aria-label={category.name}>
@@ -216,31 +244,51 @@ export function CategoryDetail({
         </button>
       </div>
 
+      <div className="segmented" role="tablist" aria-label="Range" style={{ marginBottom: 8 }}>
+        {RANGES.map((r) => (
+          <button
+            key={r.key}
+            role="tab"
+            aria-selected={range === r.key}
+            className={range === r.key ? 'active' : ''}
+            onClick={() => {
+              setRange(r.key);
+              setPeriodKey(undefined);
+            }}
+          >
+            {r.label}
+          </button>
+        ))}
+      </div>
+
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           gap: 4,
-          margin: '-4px 0 12px',
+          marginBottom: 12,
         }}
       >
         <button
           className="icon-btn"
           aria-label="Previous period"
-          disabled={!canPrev}
-          onClick={() => setSelKey(periods[selIndex - 1].key)}
+          disabled={periodIndex <= 0}
+          onClick={() => setPeriodKey(periods[periodIndex - 1].key)}
         >
           <ChevronLeft size={18} />
         </button>
-        <span className="muted" style={{ fontSize: 13, minWidth: 90, textAlign: 'center' }}>
-          {sel.label}
+        <span
+          className="muted"
+          style={{ fontSize: 13, minWidth: 110, textAlign: 'center' }}
+        >
+          {period?.label ?? ''}
         </span>
         <button
           className="icon-btn"
           aria-label="Next period"
-          disabled={!canNext}
-          onClick={() => setSelKey(periods[selIndex + 1].key)}
+          disabled={periodIndex < 0 || periodIndex >= periods.length - 1}
+          onClick={() => setPeriodKey(periods[periodIndex + 1].key)}
         >
           <ChevronRight size={18} />
         </button>
@@ -262,31 +310,31 @@ export function CategoryDetail({
               }}
             >
               <h3 style={{ margin: 0, fontSize: 15 }}>
-                Monthly totals · {windowLabel}
+                {rangeMeta.totals.toLowerCase()} totals · {windowLabel}
               </h3>
               {loading && <UpdatingIndicator />}
             </div>
             <div className="segmented" role="tablist" aria-label="History range">
-              {([1, 3, 6, 12] as const).map((months) => (
+              {UNITS.map((u) => (
                 <button
-                  key={months}
+                  key={u}
                   role="tab"
-                  aria-selected={historyMonths === months}
-                  className={historyMonths === months ? 'active' : ''}
-                  onClick={() => setHistoryMonths(months)}
+                  aria-selected={units === u}
+                  className={units === u ? 'active' : ''}
+                  onClick={() => setUnits(u)}
                 >
-                  {months} mo
+                  {u} {rangeMeta.unit}
                 </button>
               ))}
             </div>
-            {months.every((m) => m.spent === 0) ? (
+            {series.every((p) => p.spent === 0) ? (
               <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>
                 No transactions in {windowLabel}.
               </p>
             ) : (
               <BarChart
-                values={months.map((m) => m.spent)}
-                labels={labels}
+                values={series.map((p) => p.spent)}
+                labels={series.map((p) => seriesLabel(range, p))}
               />
             )}
           </div>
@@ -419,9 +467,9 @@ export function CategoryDetail({
         </>
       )}
 
-      {editingBudget && (
+      {editingBudget && budgetEditMonth && (
         <ManageBudget
-          month={budgetEditMonth ?? currentMonthNY()}
+          month={budgetEditMonth}
           onClose={() => setEditingBudget(false)}
           onSaved={() => {
             setEditingBudget(false);
@@ -511,4 +559,3 @@ function UpdatingIndicator() {
     </span>
   );
 }
-

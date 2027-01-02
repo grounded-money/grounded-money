@@ -2,7 +2,7 @@ import { api } from './client';
 import type { Transaction } from '../types';
 
 export type SpendRange = 'week' | 'month' | 'quarter' | 'year';
-export type CategoryHistoryMonths = 1 | 3 | 6 | 12;
+export type CategoryUnits = 1 | 2 | 3 | 4;
 
 export interface SpendPeriodStat {
   key: string;
@@ -73,7 +73,27 @@ export interface SpendingResponse {
   excluded: CategorySpend[];
 }
 
+export interface CategoryPeriodInfo {
+  key: string;
+  label: string;
+  start: string;
+  end: string;
+  current: boolean;
+}
+
+export interface CategorySeriesPoint {
+  key: string;
+  label: string;
+  start: string;
+  end: string;
+  spent: number;
+}
+
 export interface CategoryDetailResponse {
+  range: SpendRange;
+  period: CategoryPeriodInfo;
+  periods: CategoryPeriodInfo[];
+  series: CategorySeriesPoint[];
   category: {
     id: string;
     name: string;
@@ -81,7 +101,6 @@ export interface CategoryDetailResponse {
     icon: string;
     color: string;
   };
-  months: { month: string; spent: number }[];
   budget: {
     limit: number | null;
     spent: number;
@@ -117,14 +136,15 @@ export function getSpending(
 
 export function getCategoryDetail(
   id: string,
-  months: CategoryHistoryMonths = 1,
-  window?: { start?: string; end?: string },
+  opts: { range?: SpendRange; period?: string; units?: CategoryUnits } = {},
 ) {
-  const params = new URLSearchParams({ months: String(months) });
-  if (window?.start) params.set('start', window.start);
-  if (window?.end) params.set('end', window.end);
+  const params = new URLSearchParams();
+  if (opts.range) params.set('range', opts.range);
+  if (opts.period) params.set('period', opts.period);
+  if (opts.units) params.set('units', String(opts.units));
+  const qs = params.toString();
   return api<CategoryDetailResponse>(
-    `/spending/category/${encodeURIComponent(id)}?${params.toString()}`,
+    `/spending/category/${encodeURIComponent(id)}${qs ? `?${qs}` : ''}`,
   );
 }
 

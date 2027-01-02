@@ -3,7 +3,6 @@ import { ArrowDownLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import {
   getSpending,
   type CategorySpend,
-  type SpendPeriodStat,
   type SpendRange,
   type SpendingResponse,
   type TagSpend,
@@ -41,8 +40,8 @@ type CategoryDetailTarget = Pick<
 type CategoryDetailState = {
   category: CategoryDetailTarget;
   rootViewResetToken?: number;
-  period: SpendingResponse['period'];
-  periods: SpendPeriodStat[];
+  range: SpendRange;
+  periodKey?: string;
 };
 
 interface PeriodBudget {
@@ -292,8 +291,8 @@ export function Spending({
       <CategoryDetail
         category={activeDetail.category}
         categories={categories}
-        period={activeDetail.period}
-        periods={activeDetail.periods}
+        initialRange={activeDetail.range}
+        initialPeriod={activeDetail.periodKey}
         onBack={() => setDetail(null)}
         onChanged={refresh}
       />
@@ -548,8 +547,8 @@ export function Spending({
                           setDetail({
                             category: r,
                             rootViewResetToken,
-                            period: data.period,
-                            periods: data.periods,
+                            range: data.range,
+                            periodKey: data.period.key,
                           })
                         }
                       />
@@ -590,8 +589,8 @@ export function Spending({
                       setDetail({
                         category: t,
                         rootViewResetToken,
-                        period: data.period,
-                        periods: data.periods,
+                        range: data.range,
+                        periodKey: data.period.key,
                       })
                     }
                     style={{
@@ -764,8 +763,8 @@ export function Spending({
                     setDetail({
                       category: e,
                       rootViewResetToken,
-                      period: data.period,
-                      periods: data.periods,
+                      range: data.range,
+                      periodKey: data.period.key,
                     })
                   }
                   style={{
