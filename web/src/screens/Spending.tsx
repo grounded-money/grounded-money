@@ -17,7 +17,12 @@ import { TxnDetail } from '../components/TxnDetail';
 import { TxnRow } from '../components/TxnRow';
 import { ErrorState, Loading } from '../components/States';
 import { CategoryDetail } from './CategoryDetail';
-import { formatMoney, monthLabel, currentMonthNY } from '../utils/format';
+import {
+  formatMoney,
+  monthLabel,
+  daysInMonth,
+  shiftMonth,
+} from '../utils/format';
 import type { Category, Transaction } from '../types';
 
 const RANGES: { key: SpendRange; label: string }[] = [
@@ -37,6 +42,62 @@ type CategoryDetailState = {
   rootViewResetToken?: number;
 };
 
+interface PeriodBudget {
+  limit: number;
+  spent: number;
+  left: number | null;
+  daysLeft: number;
+}
+
+function monthKeyOf(date: string) {
+  return date.slice(0, 7);
+}
+
+function monthsBetween(startMonth: string, endMonth: string): string[] {
+  const out: string[] = [];
+  for (let m = startMonth; m <= endMonth; m = shiftMonth(m, 1)) out.push(m);
+  return out;
+}
+
+/** Calendar months a period spans. Quarter/year keys give the natural span
+ * even when the current period is truncated at today; week/month use the
+ * actual start/end dates so current periods only count elapsed days. */
+function periodMonths(
+  range: SpendRange,
+  period: { key: string; start: string; end: string },
+): string[] {
+  if (range === 'quarter') {
+    const [y, q] = period.key.split('-Q').map(Number);
+    const m0 = (q - 1) * 3 + 1;
+    return [0, 1, 2].map(
+      (i) =>
+        `${y}-${String(m0 + i).padStart(2, '0')}`,
+    );
+  }
+  if (range === 'year') {
+    return Array.from(
+      { length: 12 },
+      (_, i) => `${period.key}-${String(i + 1).padStart(2, '0')}`,
+    );
+  }
+  return monthsBetween(monthKeyOf(period.start), monthKeyOf(period.end));
+}
+
+/** Days of [start, end] that fall inside calendar month `month`. */
+function overlapDays(month: string, start: string, end: string): number {
+  const monthStart = `${month}-01`;
+  const dim = daysInMonth(month);
+  const monthEnd = `${month}-${String(dim).padStart(2, '0')}`;
+  const s = start > monthStart ? start : monthStart;
+  const e = end < monthEnd ? end : monthEnd;
+  if (s > e) return 0;
+  return (
+    Math.round(
+      (Date.parse(`${e}T00:00:00Z`) - Date.parse(`${s}T00:00:00Z`)) / 86400000,
+    ) + 1
+  );
+}
+
 export function Spending({
   onOpenBudgets,
   rootViewResetToken,
@@ -48,7 +109,13 @@ export function Spending({
   const [includeBills, setIncludeBills] = useState(true);
   const [periodKey, setPeriodKey] = useState<string | undefined>();
   const [data, setData] = useState<SpendingResponse | null>(null);
-  const [budget, setBudget] = useState<BudgetsResponse | null>(null);
+  const [budgetMonths, setBudgetMonths] = useState<
+    Record<string, BudgetsResponse | null>
+  >({});
+  const [weekSpend, setWeekSpend] = useState<{
+    periodKey: string;
+    total: number;
+  } | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [billUpdating, setBillUpdating] = useState(false);
@@ -90,15 +157,13 @@ export function Spending({
   }, [range, includeBills, periodKey]);
 
   const loadMeta = useCallback(async () => {
-    const [b, c] = await Promise.all([
-      getBudgets(currentMonthNY()).catch(() => null),
-      getCategories().catch(() => ({ categories: [] })),
-    ]);
-    setBudget(b);
+    const c = await getCategories().catch(() => ({ categories: [] }));
     setCategories(c.categories);
   }, []);
 
   const refresh = useCallback(async () => {
+    setBudgetMonths({});
+    setWeekSpend(null);
     await Promise.all([load(), loadMeta()]);
   }, [load, loadMeta]);
 
@@ -121,6 +186,98 @@ export function Spending({
       periodPickerRef.current.scrollLeft = periodPickerRef.current.scrollWidth;
     }
   }, [data?.range, range, activeDetail]);
+
+  // Budget status for the selected period. Months are fetched lazily and
+  // cached; week periods also need a bills-included spend total since the
+  // breakdown respects the "Include bills" toggle.
+  const periodKeyForBudget = data ? `${data.range}|${data.period.key}` : '';
+  useEffect(() => {
+    if (!data?.period) return;
+    const months = periodMonths(data.range, data.period);
+    const missing = months.filter((m) => !(m in budgetMonths));
+    if (missing.length > 0) {
+      let cancelled = false;
+      Promise.all(missing.map((m) => getBudgets(m).catch(() => null))).then(
+        (rs) => {
+          if (cancelled) return;
+          setBudgetMonths((prev) => {
+            const next = { ...prev };
+            missing.forEach((m, i) => {
+              next[m] = rs[i];
+            });
+            return next;
+          });
+        },
+      );
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (
+      data.range === 'week' &&
+      weekSpend?.periodKey !== data.period.key
+    ) {
+      let cancelled = false;
+      getSpending('week', true, data.period.key)
+        .then((s) => {
+          if (!cancelled) {
+            setWeekSpend({ periodKey: data.period.key, total: s.summary.totalSpent });
+          }
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [periodKeyForBudget, budgetMonths, weekSpend]);
+
+  const periodBudget = useMemo<PeriodBudget | null>(() => {
+    if (!data?.period) return null;
+    const months = periodMonths(data.range, data.period);
+    const bs = months.map((m) => budgetMonths[m]);
+    if (bs.some((b) => b == null)) return null;
+    if (data.range === 'month') {
+      const b = bs[0] as BudgetsResponse;
+      return {
+        limit: b.totals.limit,
+        spent: b.totals.budgetSpent,
+        left: b.totals.left,
+        daysLeft: b.daysLeft,
+      };
+    }
+    if (data.range === 'week') {
+      if (weekSpend?.periodKey !== data.period.key) return null;
+      let limit = 0;
+      let anyLimit = false;
+      months.forEach((m, i) => {
+        const b = bs[i] as BudgetsResponse;
+        const frac =
+          overlapDays(m, data.period.start, data.period.end) / daysInMonth(m);
+        limit += b.totals.limit * frac;
+        if (b.totals.limit > 0) anyLimit = true;
+      });
+      const spent = weekSpend.total;
+      const left = anyLimit ? limit - spent : null;
+      return {
+        limit: Math.round(limit),
+        spent,
+        left: left === null ? null : Math.round(left),
+        daysLeft: 0,
+      };
+    }
+    // quarter / year: whole calendar months, so budget totals add up exactly.
+    let limit = 0;
+    let spent = 0;
+    let anyLimit = false;
+    for (const b of bs as BudgetsResponse[]) {
+      limit += b.totals.limit;
+      spent += b.totals.budgetSpent;
+      if (b.totals.limit > 0) anyLimit = true;
+    }
+    const left = anyLimit ? limit - spent : null;
+    return { limit, spent, left, daysLeft: 0 };
+  }, [data, budgetMonths, weekSpend]);
 
   const catById = useMemo(
     () => new Map(categories.map((c) => [c.id, c] as const)),
@@ -181,6 +338,7 @@ export function Spending({
             onClick={() => {
               setRange(r.key);
               setPeriodKey(undefined);
+              setData(null);
             }}
           >
             {r.label}
@@ -194,7 +352,7 @@ export function Spending({
         </div>
       )}
 
-      {data && (
+      {data && data.range === range && (
         <div
           ref={periodPickerRef}
           className="period-picker"
@@ -287,7 +445,13 @@ export function Spending({
             </div>
           </div>
 
-          {budget && <BudgetStatus budget={budget} onOpen={onOpenBudgets} />}
+          {periodBudget && (
+            <BudgetStatus
+              budget={periodBudget}
+              past={!data.period.current}
+              onOpen={onOpenBudgets}
+            />
+          )}
 
           <div className="card" style={{ marginBottom: 12 }} aria-busy={billUpdating}>
             <div
@@ -761,13 +925,14 @@ function CardList<T>({
 
 function BudgetStatus({
   budget,
+  past,
   onOpen,
 }: {
-  budget: BudgetsResponse;
+  budget: PeriodBudget;
+  past: boolean;
   onOpen?: () => void;
 }) {
-  const t = budget.totals;
-  const over = t.left != null && t.left < 0;
+  const over = budget.left != null && budget.left < 0;
   return (
     <button
       className="card"
@@ -788,9 +953,15 @@ function BudgetStatus({
         }}
       >
         <span style={{ fontWeight: 600, fontSize: 15 }}>
-          {over ? 'You are over budget' : 'You are on track'}
+          {over
+            ? past
+              ? 'Over budget'
+              : 'You are over budget'
+            : past
+              ? 'Under budget'
+              : 'You are on track'}
         </span>
-        {t.left != null && (
+        {budget.left != null && (
           <span
             style={{
               fontSize: 20,
@@ -799,12 +970,14 @@ function BudgetStatus({
             }}
           >
             {over
-              ? `${money(-t.left)} over`
-              : `${money(t.left)} left`}
+              ? `${money(-budget.left)} over`
+              : past
+                ? `${money(budget.left)} under`
+                : `${money(budget.left)} left`}
           </span>
         )}
       </div>
-      {t.limit > 0 && (
+      {budget.limit > 0 && (
         <>
           <div
             style={{
@@ -818,7 +991,7 @@ function BudgetStatus({
             <div
               style={{
                 height: '100%',
-                width: `${Math.min(100, (t.budgetSpent / t.limit) * 100)}%`,
+                width: `${Math.min(100, (budget.spent / budget.limit) * 100)}%`,
                 background: over ? 'var(--warn)' : 'var(--accent)',
                 borderRadius: 4,
               }}
@@ -832,15 +1005,15 @@ function BudgetStatus({
               fontSize: 12,
             }}
           >
-            <span>{money(t.budgetSpent)} spent</span>
-            <span>{money(t.limit)} budget</span>
+            <span>{money(budget.spent)} spent</span>
+            <span>{money(budget.limit)} budget</span>
           </div>
         </>
       )}
-      {t.left != null && budget.daysLeft > 0 && (
+      {budget.left != null && budget.daysLeft > 0 && (
         <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>
-          {t.left > 0
-            ? `$${Math.max(0, Math.round(t.left / 100 / budget.daysLeft))} a day for ${budget.daysLeft} days`
+          {budget.left > 0
+            ? `$${Math.max(0, Math.round(budget.left / 100 / budget.daysLeft))} a day for ${budget.daysLeft} days`
             : 'Over budget this month. $0 a day left to plan.'}
         </p>
       )}
