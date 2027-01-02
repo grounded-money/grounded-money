@@ -720,8 +720,8 @@ input[type='checkbox'] {
 }
 
 .period-chip-active {
-  border-color: var(--accent);
-  outline: 1px solid var(--accent);
+  border: 2px solid var(--accent);
+  padding: 7px 9px;
 }
 
 .period-chip-label {

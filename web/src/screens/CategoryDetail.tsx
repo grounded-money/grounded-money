@@ -310,7 +310,7 @@ export function CategoryDetail({
               }}
             >
               <h3 style={{ margin: 0, fontSize: 15 }}>
-                {rangeMeta.totals.toLowerCase()} totals · {windowLabel}
+                {rangeMeta.totals} Totals · {windowLabel}
               </h3>
               {loading && <UpdatingIndicator />}
             </div>
