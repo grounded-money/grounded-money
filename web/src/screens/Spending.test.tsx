@@ -179,6 +179,67 @@ function yearResponse(year: string, spent: number) {
   };
 }
 
+function weekResponse(periodKey: string, spent: number) {
+  const weeks = [
+    { key: '2026-12-07', label: 'Dec 7 – Dec 13', end: '2026-12-13' },
+    { key: '2026-12-14', label: 'Dec 14 – Dec 20', end: '2026-12-20' },
+    { key: '2026-12-21', label: 'Dec 21 – Dec 27', end: '2026-12-27' },
+    { key: '2026-12-28', label: 'This week', end: '2027-01-01' },
+  ];
+  const selected = weeks.find((week) => week.key === periodKey);
+  if (!selected) throw new Error(`Unknown test week: ${periodKey}`);
+  const current = selected.key === '2026-12-28';
+  const total = current ? 12345 : spent;
+  return {
+    range: 'week' as const,
+    includeBills: true,
+    period: {
+      key: selected.key,
+      label: selected.label,
+      start: selected.key,
+      end: selected.end,
+      current,
+    },
+    periods: weeks.map((week) => ({
+      key: week.key,
+      label: week.label,
+      start: week.key,
+      end: week.end,
+      current: week.key === '2026-12-28',
+      income: 30000,
+      spend: week.key === periodKey ? total : 10000,
+    })),
+    summary: {
+      income: 30000,
+      totalSpent: total,
+      billsSpent: 0,
+      otherSpent: total,
+      net: 30000 - total,
+    },
+    breakdown: {
+      total,
+      byCategory: [
+        {
+          categoryId: 'c1',
+          name: 'Groceries',
+          icon: 'cart',
+          color: '#f00',
+          group: 'spending' as const,
+          amount: total,
+          count: 2,
+          hasRefunds: false,
+        },
+      ],
+      byTag: [],
+    },
+    trends: [],
+    frequent: [],
+    largest: [],
+    uncategorized: { count: 0, items: [] },
+    excluded: [],
+  };
+}
+
 function budgetResponse(month: string, limit: number, spent: number) {
   return {
     month,
@@ -237,6 +298,26 @@ describe('Spending donut period label', () => {
     expect(screen.getByRole('img', { name: 'Spending breakdown' })).not.toBe(
       categoriesDonut,
     );
+  });
+
+  it('uses a compact label for a selected past week', async () => {
+    vi.mocked(getSpending).mockImplementation(async (range, _b, period) =>
+      range === 'week'
+        ? weekResponse(period ?? '2026-12-28', 101344)
+        : monthResponse('2027-01', 12345),
+    );
+    render(<Spending />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
+    await waitFor(() =>
+      expect(screen.getByText(/Total spent in this week/)).toBeTruthy(),
+    );
+
+    fireEvent.click(screen.getByText('Dec 14 – Dec 20'));
+    await waitFor(() =>
+      expect(screen.getByText('Week of Dec 14')).toBeTruthy(),
+    );
+    expect(screen.queryByText(/Total spent in Dec 14/)).toBeNull();
+    expect(screen.getAllByText('$1,013.44').length).toBeGreaterThan(0);
   });
 
   it('does not offer period chips from a stale range while switching', async () => {

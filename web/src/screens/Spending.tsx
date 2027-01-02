@@ -513,11 +513,21 @@ export function Spending({
                 <Donut
                   key={`${data.range}:${data.period.key}:${includeBills}:${tab}`}
                   segments={segments}
-                  centerTop={`Total spent in ${
-                    data.range === 'month'
-                      ? monthLabel(data.period.start.slice(0, 7))
-                      : data.period.label.replace(/^This /, 'this ')
-                  }`}
+                  centerTop={
+                    data.range === 'week' && !data.period.current
+                      ? `Week of ${new Date(
+                          `${data.period.start}T00:00:00Z`,
+                        ).toLocaleDateString('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                          timeZone: 'UTC',
+                        })}`
+                      : `Total spent in ${
+                          data.range === 'month'
+                            ? monthLabel(data.period.start.slice(0, 7))
+                            : data.period.label.replace(/^This /, 'this ')
+                        }`
+                  }
                   centerBottom={money(total)}
                 />
                 <div style={{ width: '100%', minWidth: 0 }}>
