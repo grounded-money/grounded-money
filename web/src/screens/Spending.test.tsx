@@ -283,10 +283,17 @@ describe('Spending donut period label', () => {
       expect(screen.getByText(/Total spent in January 2027/)).toBeTruthy(),
     );
     const januaryDonut = screen.getByRole('img', { name: 'Spending breakdown' });
-    const chip = screen.getByText('Dec 2026');
-    fireEvent.click(chip);
+    const currentMonthChip = screen.getByRole('option', { name: 'This month' });
+    const decemberChip = screen.getByRole('option', { name: 'Dec 2026' });
+    fireEvent.click(decemberChip);
     await waitFor(() =>
       expect(screen.getByText(/Total spent in December 2026/)).toBeTruthy(),
+    );
+    expect(screen.getByRole('option', { name: 'Dec 2026' })).not.toBe(
+      decemberChip,
+    );
+    expect(screen.getByRole('option', { name: 'This month' })).not.toBe(
+      currentMonthChip,
     );
     expect(screen.getByRole('img', { name: 'Spending breakdown' })).not.toBe(
       januaryDonut,

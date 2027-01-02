@@ -365,7 +365,7 @@ export function Spending({
         >
           {data.periods.map((p) => (
             <button
-              key={p.key}
+              key={`${p.key}:${p.key === data.period.key}`}
               role="option"
               aria-selected={p.key === data.period.key}
               className={`period-chip${p.key === data.period.key ? ' period-chip-active' : ''}`}
